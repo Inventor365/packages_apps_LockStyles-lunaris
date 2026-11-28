@@ -63,7 +63,10 @@ fun MakerClockLayer(style: ClockStyle, tuning: CustomClocks.Tuning, modifier: Mo
     val fallback = remember { ClockDesign() }
     val selectionColor = MaterialTheme.colorScheme.primary.toArgb()
     val geometry = CustomClocks.geometry(context, homeScreen)
-    val glass = rememberClockGlass(wallpaper, style.design?.elements?.any { it.glass && it.visible } == true,
+    val needsWallpaper = style.design?.elements?.any {
+        it.visible && (it.glass || (it.imageFill && it.image.isEmpty()))
+    } == true
+    val glass = rememberClockGlass(wallpaper, needsWallpaper,
         style.design?.elements?.filter { it.glass && it.visible }?.map { it.glassStyle.blurRadius }?.distinct().orEmpty(),
         homeScreen = homeScreen)
     val wantGlass = !dozing && style.design?.elements?.any { it.glass && it.visible } == true
@@ -90,7 +93,6 @@ fun MakerClockLayer(style: ClockStyle, tuning: CustomClocks.Tuning, modifier: Mo
         it.onPositioningChanged = onPositioningChanged
         it.onBottomChanged = onBottomChanged
         it.clock.onDragFinished = onDragFinished
-        // AOD previews must use the same non-animated image path as the dozing lock screen.
         it.clock.animationsEnabled = !thumbnail && !dozing && tuning.opacity > 0
         val design = style.design ?: fallback
         if (it.clock.design != design) it.clock.setDesign(design)

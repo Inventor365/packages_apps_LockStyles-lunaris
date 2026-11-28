@@ -305,7 +305,13 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                 val imported = withContext(Dispatchers.IO) { runCatching { imageStore.importImage(uri, keepImages) }.getOrNull() }
                 importingImage = false
                 if (imported == null) imageError = true else if (design.id == targetDesign) {
-                    if (target == null && design.elements.size < ClockDesign.MAX_ELEMENTS) {
+                    if (target == "shared-fill") {
+                        if (imported.id.endsWith(".img")) {
+                            change(design.copy(elements = design.elements.map {
+                                if (it.imageFill) it.copy(image = imported.id) else it
+                            }))
+                        } else imageError = true
+                    } else if (target == null && design.elements.size < ClockDesign.MAX_ELEMENTS) {
                         val element = ClockElement.create(ClockElementKind.IMAGE).copy(image = imported.id,
                             imageAspectRatio = (imported.width.toFloat() / imported.height).coerceIn(16f / 720, 360f / 16))
                             .resizeImage(width = 120)
@@ -328,7 +334,8 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
     fun chooseImage(target: String?) {
         imageTarget = target
         imageDesign = design.id
-        imageImporter.launch(arrayOf("image/*", "application/json", "text/json", "text/plain", "application/octet-stream"))
+        if (target == "shared-fill") imageImporter.launch(arrayOf("image/*"))
+        else imageImporter.launch(arrayOf("image/*", "application/json", "text/json", "text/plain", "application/octet-stream"))
     }
 
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -500,6 +507,8 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        AssistChip(onClick = { dialog = if (dialog == "fill") null else "fill" },
+                            label = { Text(stringResource(R.string.clock_maker_image_fill)) })
                         AssistChip(onClick = { dialog = "library" },
                             label = { Text(stringResource(R.string.clock_maker_designs)) })
                         AssistChip(onClick = { dialog = "global" },
@@ -511,6 +520,41 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                             editingAod = true
                         },
                             label = { Text(stringResource(R.string.clock_maker_edit_aod)) })
+                    }
+                    if (dialog == "fill") {
+                        val members = design.elements.filter { it.imageFill }
+                        Text(stringResource(R.string.clock_maker_fill_members), Modifier.padding(horizontal = 16.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            design.elements.filter { it.kind != ClockElementKind.IMAGE && it.kind != ClockElementKind.QUICKLOOK }
+                                .forEach { element ->
+                                    FilterChip(selected = element.imageFill, onClick = {
+                                        edit(element.copy(imageFill = !element.imageFill,
+                                            image = if (element.imageFill) "" else members.firstOrNull()?.image.orEmpty(),
+                                            gradient = false, glass = false, lockscreenOutline = false))
+                                    }, label = { Text(elementLabel(element)) })
+                                }
+                        }
+                        if (members.isNotEmpty()) {
+                            Row {
+                                TextButton(onClick = {
+                                    change(design.copy(elements = design.elements.map {
+                                        if (it.imageFill) it.copy(image = "") else it
+                                    }))
+                                }) { Text(stringResource(R.string.clock_maker_fill_wallpaper)) }
+                                TextButton(enabled = allowImport && !importingImage,
+                                    onClick = { chooseImage("shared-fill") }) { Text(stringResource(R.string.clock_maker_fill_choose)) }
+                            }
+                            TuningSlider(stringResource(R.string.clock_maker_fill_zoom), design.fillZoom, 100..400, "%", 100) {
+                                change(design.copy(fillZoom = it))
+                            }
+                            TuningSlider(stringResource(R.string.clock_maker_fill_x), design.fillX, -100..100, "%", 0) {
+                                change(design.copy(fillX = it))
+                            }
+                            TuningSlider(stringResource(R.string.clock_maker_fill_y), design.fillY, -100..100, "%", 0) {
+                                change(design.copy(fillY = it))
+                            }
+                        }
                     }
                     val selected = design.elements.firstOrNull { it.id == selectedId }
                     if (selected == null) {
@@ -627,6 +671,13 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                                         2 -> {
                                             if (selected.kind == ClockElementKind.IMAGE) {
                                                 ElementImageShapeControls(selected, wallpaper, allowImport) { edit(it) }
+                                            } else if (selected.imageFill) {
+                                                TextButton(onClick = { edit(selected.copy(imageFill = false, image = "")) }) {
+                                                    Text(stringResource(R.string.clock_maker_fill_remove))
+                                                }
+                                                TuningSlider(stringResource(R.string.gallery_clock_opacity), selected.opacity, 0..100, "%", 100) {
+                                                    edit(selected.copy(opacity = it))
+                                                }
                                             } else {
                                                 TuningSwitch(stringResource(R.string.clock_maker_inherit), selected.color == null && !selected.gradient && !selected.glass) {
                                                     edit(selected.copy(color = if (it) null else android.graphics.Color.WHITE, gradient = false, glass = false))

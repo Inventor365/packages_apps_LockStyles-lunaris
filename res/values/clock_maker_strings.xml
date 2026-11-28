@@ -156,4 +156,12 @@
     <string name="clock_maker_clock_export_error_summary">Check that the clock’s images and fonts are still available and that there is enough free storage, then try again.</string>
     <string name="clock_maker_clock_share_error">Could not share clock</string>
     <string name="clock_maker_clock_share_error_summary">Check that the clock’s images and fonts are still available and that an app is available to share files, then try again.</string>
+    <string name="clock_maker_image_fill">Image fill</string>
+    <string name="clock_maker_fill_members">Select elements to share one image</string>
+    <string name="clock_maker_fill_wallpaper">Use wallpaper</string>
+    <string name="clock_maker_fill_choose">Choose image</string>
+    <string name="clock_maker_fill_zoom">Image scale</string>
+    <string name="clock_maker_fill_x">Horizontal position</string>
+    <string name="clock_maker_fill_y">Vertical position</string>
+    <string name="clock_maker_fill_remove">Remove image fill</string>
 </resources>
