@@ -77,20 +77,24 @@ object GalleryRenderer {
         return bitmap
     }
 
-    // Colour
 
     val COLOURS = intArrayOf(0xFF3A7BD5.toInt(), 0xFF8E5CF7.toInt(), 0xFFE0569A.toInt(),
         0xFFF05A4F.toInt(), 0xFFF5A623.toInt(), 0xFFE9D34B.toInt(), 0xFF4CC38A.toInt(),
         0xFF2DB8C5.toInt(), 0xFF5BC8F5.toInt(), 0xFF7A8594.toInt(), 0xFFB08D6E.toInt(),
         0xFF1C1C1E.toInt())
 
-    fun colourStops(base: Int, style: Int): IntArray {
+    fun colourStops(wallpaper: GalleryWallpaper): IntArray {
+        val base = wallpaper.colors.firstOrNull() ?: COLOURS[0]
+        if (wallpaper.variant == GalleryWallpaper.COLOUR_GRADIENT) {
+            val end = wallpaper.colors.getOrNull(1) ?: COLOURS.first { it != base }
+            return intArrayOf(base, end)
+        }
         val hsv = FloatArray(3)
         Color.colorToHSV(base, hsv)
         fun hsv(hue: Float, sat: Float, value: Float) =
             Color.HSVToColor(floatArrayOf((hue + 360) % 360, sat.coerceIn(0f, 1f),
                 value.coerceIn(0f, 1f)))
-        return when (style) {
+        return when (wallpaper.variant) {
             GalleryWallpaper.COLOUR_TONE -> intArrayOf(hsv(hsv[0], hsv[1] * 0.45f, 0.95f),
                 hsv(hsv[0], hsv[1], hsv[2] * 0.75f))
             GalleryWallpaper.COLOUR_DEEP -> intArrayOf(hsv(hsv[0], hsv[1], 0.08f),
@@ -102,13 +106,12 @@ object GalleryRenderer {
     }
 
     private fun colour(canvas: Canvas, wallpaper: GalleryWallpaper, w: Float, h: Float) {
-        val stops = colourStops(wallpaper.colors.firstOrNull() ?: COLOURS[0], wallpaper.variant)
+        val stops = colourStops(wallpaper)
         val paint = Paint()
         paint.shader = LinearGradient(0f, 0f, 0f, h, stops, null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paint)
     }
 
-    // Collections
 
     private val BUBBLE_PALETTES = arrayOf(
         intArrayOf(0xFF000000.toInt(), 0xFFF2D544.toInt(), 0xFFA63FB8.toInt(), 0xFF4A9AF0.toInt()),
@@ -242,7 +245,6 @@ object GalleryRenderer {
         ring(8, w * 0.22f, w * 0.06f, 22.5f, 200)
     }
 
-    // Emoji
 
     fun splitEmoji(text: String): List<String> {
         val it = BreakIterator.getCharacterInstance()
@@ -316,7 +318,6 @@ object GalleryRenderer {
         }
     }
 
-    // Photos
 
     private val photoCache = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -387,7 +388,6 @@ object GalleryRenderer {
         when (variant) {
             GalleryWallpaper.FILTER_MONO -> matrix.setSaturation(0f)
             GalleryWallpaper.FILTER_DUOTONE -> {
-                // Luminance mapped from deep blue to warm yellow.
                 val dark = floatArrayOf(28f, 48f, 110f)
                 val light = floatArrayOf(250f, 205f, 120f)
                 val l = floatArrayOf(0.299f, 0.587f, 0.114f)
@@ -442,7 +442,6 @@ object GalleryRenderer {
         val cx = w / 2
         val cy = h / 2
         val r = hypot(w, h) / 2
-        // Each wedge shows the same slice of the photo, every other one mirrored.
         val source = min(bitmap.width, bitmap.height).toFloat()
         val scale = r / (source / 2)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)

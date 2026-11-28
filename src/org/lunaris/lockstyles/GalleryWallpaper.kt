@@ -65,6 +65,7 @@ data class GalleryWallpaper(
         const val COLOUR_TONE = 1
         const val COLOUR_DEEP = 2
         const val COLOUR_SOLID = 3
+        const val COLOUR_GRADIENT = 4
 
         const val FILTER_NATURAL = 0
         const val FILTER_MONO = 1

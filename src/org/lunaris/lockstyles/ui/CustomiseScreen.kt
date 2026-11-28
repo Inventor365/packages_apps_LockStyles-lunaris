@@ -198,8 +198,6 @@ private fun CustomiseContent(
 ) {
     val context = LocalContext.current
     val editClockLabel = stringResource(R.string.gallery_clock)
-    // Unlock effects are no longer configurable. Clear the legacy value when an
-    // existing lock screen is opened so it cannot be carried forward on save.
     var wallpaper by remember { mutableStateOf(initial.wallpaper.copy(effect = 0)) }
     var clock by remember { mutableStateOf(initial.clock) }
     var tuning by remember { mutableStateOf(initial.clock.tuning ?: CustomClocks.Tuning.load(context)) }
@@ -242,7 +240,6 @@ private fun CustomiseContent(
     LaunchedEffect(Unit) {
         weather = withContext(Dispatchers.IO) { GalleryWeather.query(context) }
     }
-    // The preview is already on screen from the switcher; only the controls fade in.
     val appear = remember { Animatable(0f) }
     val appearSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     LaunchedEffect(Unit) { appear.animateTo(1f, appearSpec) }
@@ -305,7 +302,6 @@ private fun CustomiseContent(
             Pill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
                 primary = true) {
                 if (isCurrent && wallpaper == initial.wallpaper) {
-                    // Editing only the active clock does not change either wallpaper.
                     onDone(initial.copy(clock = clock.copy(tuning = tuning), dynamicClock = dynamicClock), tuning)
                 } else {
                     askHome = true
@@ -457,6 +453,24 @@ private fun Swatches(colors: List<Int?>, selected: Int?, onSelect: (Int?) -> Uni
 }
 
 @Composable
+private fun WallpaperColourControl(value: Int, onChange: (Int) -> Unit) {
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val presets = GalleryRenderer.COLOURS.toList()
+    Swatches(if (value in presets) presets else listOf(value) + presets, value) {
+        it?.let(onChange)
+    }
+    ExpressiveButton(stringResource(R.string.custom_color), primary = false,
+        modifier = Modifier.padding(horizontal = LocalCardInset.current),
+        onClick = { showPicker = true })
+    if (showPicker) {
+        ColorPickerDialog(value, onDismiss = { showPicker = false }, allowOpacity = false) {
+            onChange(it)
+            showPicker = false
+        }
+    }
+}
+
+@Composable
 private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpaper) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (wallpaper.kind) {
@@ -482,14 +496,28 @@ private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpape
                 onChange(wallpaper.copy(shuffle = Shuffle.entries[it]))
             }
             Kind.COLOUR -> {
-                Swatches(GalleryRenderer.COLOURS.toList(), wallpaper.colors.firstOrNull()) {
-                    onChange(wallpaper.copy(colors = listOfNotNull(it)))
-                }
+                val gradient = wallpaper.variant == GalleryWallpaper.COLOUR_GRADIENT
                 Chips(listOf(stringResource(R.string.gallery_colour_vibrant),
                     stringResource(R.string.gallery_colour_tone),
                     stringResource(R.string.gallery_colour_deep),
-                    stringResource(R.string.gallery_colour_solid)), wallpaper.variant) {
-                    onChange(wallpaper.copy(variant = it))
+                    stringResource(R.string.gallery_colour_solid),
+                    stringResource(R.string.gallery_home_gradient)), wallpaper.variant) { variant ->
+                    val next = wallpaper.copy(variant = variant)
+                    onChange(if (variant == GalleryWallpaper.COLOUR_GRADIENT)
+                        next.copy(colors = GalleryRenderer.colourStops(next).toList()) else next)
+                }
+                val base = wallpaper.colors.firstOrNull() ?: GalleryRenderer.COLOURS[0]
+                val end = if (gradient) GalleryRenderer.colourStops(wallpaper).last()
+                    else wallpaper.colors.getOrNull(1)
+                if (gradient) SheetLabel(stringResource(R.string.gallery_clock_gradient_start))
+                WallpaperColourControl(base) { color ->
+                    onChange(wallpaper.copy(colors = listOfNotNull(color, end)))
+                }
+                if (gradient && end != null) {
+                    SheetLabel(stringResource(R.string.gallery_clock_gradient_end))
+                    WallpaperColourControl(end) { color ->
+                        onChange(wallpaper.copy(colors = listOf(base, color)))
+                    }
                 }
             }
             Kind.EMOJI -> {
@@ -547,7 +575,6 @@ private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpape
             }
             Kind.WEATHER -> {}
             Kind.PAPER -> {
-                // Choose among the wallpaper's own set: WallWidgy's or the Lunaris walls.
                 val collection = GalleryRenderer.isCollectionPaper(wallpaper.variant)
                 val variants =
                     if (collection) 0 until GalleryRenderer.PAPER_COLLECTIONS
@@ -576,7 +603,6 @@ private fun VariantStrip(
     val fling = rememberSnapFlingBehavior(state, SnapPosition.Center)
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val current by rememberUpdatedState(wallpaper)
-    // Set when the scroll picked the variant, so the strip doesn't then scroll to it again.
     val pickedByScroll = remember { booleanArrayOf(false) }
     LaunchedEffect(state, variants) {
         snapshotFlow {
@@ -604,7 +630,6 @@ private fun VariantStrip(
         if (item == null) {
             state.animateScrollToItem(index)
         } else {
-            // Centre it: move by how far its middle is from the viewport's.
             val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
             state.animateScrollBy((item.offset + item.size / 2 - middle).toFloat(),
                 spatial)
@@ -679,7 +704,6 @@ internal fun ClockSheet(
     val styles by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) { CustomClocks.names(context) }
     }
-    // Kept to half the screen and scrolled inside, so the clock preview above stays in view.
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
     val outer = if (inPanel) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().heightIn(max = maxHeight)
         .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)
@@ -812,7 +836,6 @@ internal fun ClockSheet(
                 onTuning(tuning.copy(digitAlignment = ClockDigitAlignment.entries[it]))
             }
         }
-        // Some custom styles keep their own colours on the lock screen.
         if (clock.face == 0 || CustomClocks.isColourable(clock.face)) {
             Box(Modifier.padding(horizontal = LocalCardInset.current)) { SectionHeader(stringResource(R.string.gallery_clock_colour)) }
             if (clock.face > 0) {

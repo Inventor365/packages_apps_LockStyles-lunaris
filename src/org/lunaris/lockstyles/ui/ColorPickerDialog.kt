@@ -44,19 +44,24 @@ import kotlin.math.sin
 import org.lunaris.lockstyles.R
 
 @Composable
-fun ColorPickerDialog(initialColor: Int, onDismiss: () -> Unit, onColorSelected: (Int) -> Unit) {
-    var hex by rememberSaveable { mutableStateOf("%08X".format(initialColor)) }
+fun ColorPickerDialog(initialColor: Int, onDismiss: () -> Unit, allowOpacity: Boolean = true,
+        onColorSelected: (Int) -> Unit) {
+    fun formatHex(color: Int) = if (allowOpacity) "%08X".format(color)
+        else "%06X".format(color and 0xFFFFFF)
+    var hex by rememberSaveable { mutableStateOf(formatHex(initialColor)) }
     val initialHsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor, it) } }
     var hue by rememberSaveable { mutableStateOf(initialHsv[0]) }
     var saturation by rememberSaveable { mutableStateOf(initialHsv[1]) }
     var brightness by rememberSaveable { mutableStateOf(initialHsv[2]) }
-    var opacity by rememberSaveable { mutableStateOf(android.graphics.Color.alpha(initialColor) / 255f) }
+    var opacity by rememberSaveable {
+        mutableStateOf(if (allowOpacity) android.graphics.Color.alpha(initialColor) / 255f else 1f)
+    }
     val selected = Color.hsv(hue, saturation, brightness, opacity)
-    val parsed = hex.takeIf { it.length == 6 || it.length == 8 }?.toLongOrNull(16)?.let {
+    val parsed = hex.takeIf { it.length == 6 || (allowOpacity && it.length == 8) }?.toLongOrNull(16)?.let {
         if (hex.length == 6) it.toInt() or 0xFF000000.toInt() else it.toInt()
     }
     fun updateHex() {
-        hex = "%08X".format(Color.hsv(hue, saturation, brightness, opacity).toArgb())
+        hex = formatHex(Color.hsv(hue, saturation, brightness, opacity).toArgb())
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -84,13 +89,15 @@ fun ColorPickerDialog(initialColor: Int, onDismiss: () -> Unit, onColorSelected:
                     brightness = it
                     updateHex()
                 }
-                ColorSlider(stringResource(R.string.gallery_clock_opacity), opacity) {
-                    opacity = it
-                    updateHex()
+                if (allowOpacity) {
+                    ColorSlider(stringResource(R.string.gallery_clock_opacity), opacity) {
+                        opacity = it
+                        updateHex()
+                    }
                 }
                 OutlinedTextField(value = hex, onValueChange = { text ->
                     hex = text.removePrefix("#").uppercase()
-                        .filter { it in "0123456789ABCDEF" }.take(8)
+                        .filter { it in "0123456789ABCDEF" }.take(if (allowOpacity) 8 else 6)
                     if (hex.length == 6 || hex.length == 8) {
                         val color = (if (hex.length == 6) "FF$hex" else hex).toLong(16).toInt()
                         val hsv = FloatArray(3)
@@ -100,7 +107,8 @@ fun ColorPickerDialog(initialColor: Int, onDismiss: () -> Unit, onColorSelected:
                         brightness = hsv[2]
                         opacity = android.graphics.Color.alpha(color) / 255f
                     }
-                }, label = { Text(stringResource(R.string.gallery_clock_colour_hex)) },
+                }, label = { Text(stringResource(if (allowOpacity) R.string.gallery_clock_colour_hex
+                    else R.string.wallpaper_colour_hex)) },
                     prefix = { Text("#") }, singleLine = true, isError = parsed == null,
                     modifier = Modifier.fillMaxWidth())
             }
