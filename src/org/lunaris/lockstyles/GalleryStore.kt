@@ -326,15 +326,25 @@ class GalleryStore private constructor(private val context: Context) {
     var webPhoto: String?
         get() = prefs.getString(KEY_WEB_PHOTO, null)
         set(value) = prefs.edit().putString(KEY_WEB_PHOTO, value).apply()
+    /** Whether the ROM's default lock screens were added (see [RomDefaults]). */
+    var romDefaultsSeeded: Boolean
+        get() = prefs.getBoolean(KEY_ROM_DEFAULTS, false)
+        set(value) { prefs.edit().putBoolean(KEY_ROM_DEFAULTS, value).commit() }
 
     /** Copies a picked photo into the app, scaled to the screen, and returns its path. */
-    fun importPhoto(uri: Uri): String? {
+    fun importPhoto(uri: Uri): String? =
+        importPhoto(ImageDecoder.createSource(context.contentResolver, uri))
+
+    /** Same as [importPhoto] for an encoded image already in memory (e.g. the ROM's wallpaper). */
+    fun importPhoto(encoded: ByteArray): String? =
+        importPhoto(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(encoded)))
+
+    private fun importPhoto(source: ImageDecoder.Source): String? {
         var bitmap: Bitmap? = null
         return try {
             val maxSide = max(context.resources.displayMetrics.widthPixels,
                 context.resources.displayMetrics.heightPixels).coerceAtLeast(1).toLong() * 3 / 2
-            val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(
-                context.contentResolver, uri)) { decoder, info, _ ->
+            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val side = max(info.size.width, info.size.height)
                 if (side > maxSide) {
                     decoder.setTargetSize((info.size.width * maxSide / side).toInt().coerceAtLeast(1),
@@ -420,6 +430,10 @@ class GalleryStore private constructor(private val context: Context) {
         private const val KEY_SHUFFLE_INDEX = "shuffle_index"
         private const val KEY_SHUFFLE_AT = "shuffle_at"
         private const val KEY_WEB_PHOTO = "web_photo"
+        private const val KEY_ROM_DEFAULTS = "rom_defaults_v1"
+
+        const val PACK_EMOJI = "emoji"
+        const val PACK_KALEIDOSCOPE = "kaleidoscope"
 
         @Volatile private var instance: GalleryStore? = null
 

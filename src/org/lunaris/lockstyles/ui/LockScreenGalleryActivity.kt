@@ -73,6 +73,7 @@ import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.HomeClockLayout
+import org.lunaris.lockstyles.LockScreenSetup
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.Shortcuts
@@ -139,7 +140,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     applyMutex.withLock {
                         CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
-                        adoptCurrentWallpaper(store)
+                        LockScreenSetup.adoptCurrentWallpaper(this@LockScreenGalleryActivity, store)
                         store.syncCurrentSettings()
                     }
                 }
@@ -720,69 +721,8 @@ class LockScreenGalleryActivity : ComponentActivity() {
     private suspend fun applyClock(style: ClockStyle, tuning: CustomClocks.Tuning?,
         dynamicClock: DynamicClockConfiguration?, updateBaseClock: Boolean) {
         withContext(Dispatchers.IO) {
-            DynamicClocks.apply(this@LockScreenGalleryActivity,
-                dynamicClock ?: DynamicClocks.defaults(style.copy(tuning = tuning ?: style.tuning)))
-        }
-        if (!updateBaseClock) return
-        if (style.face == 0) applyStockClock(style)
-        withContext(Dispatchers.IO) {
-            Settings.Secure.putString(contentResolver, HomeClockLayout.SIZE_SETTING,
-                style.homeLayout?.scale?.toString())
-            Settings.Secure.putString(contentResolver, HomeClockLayout.TOP_SETTING,
-                style.homeLayout?.marginTop?.toString())
-            Settings.Secure.putString(contentResolver, HomeClockLayout.START_SETTING,
-                style.homeLayout?.marginStart?.toString())
-            Settings.Secure.putInt(contentResolver, DynamicClockSettings.HOME_SMALL,
-                if (style.useSmallHomeClock) 1 else 0)
-            Settings.Secure.putInt(contentResolver, HomeClockLayout.MAIN_PAGE_ONLY_SETTING,
-                if (style.homeClockMainPageOnly) 1 else 0)
-            Settings.Secure.putInt(contentResolver, "lock_screen_home_clock_enabled",
-                if (style.showOnHomeScreen && (style.face > 0 || dynamicClock?.enabled == true)) 1 else 0)
-            CustomClocks.apply(this@LockScreenGalleryActivity, style.face, style.color, tuning, style.design)
-        }
-    }
-
-    private suspend fun applyStockClock(style: ClockStyle) {
-        val axes = style.preset?.let {
-            val (weight, width) = CLOCK_PRESETS[it.coerceIn(0, CLOCK_PRESETS.size - 1)]
-            mapOf("wght" to weight, "wdth" to width,
-                "ROND" to if (style.rounded) 100f else 0f, "slnt" to 0f)
-        } ?: style.stockAxes?.plus("ROND" to if (style.rounded) 100f else 0f)
-        withContext(Dispatchers.IO) {
-            runCatching {
-                StockClock.apply(this@LockScreenGalleryActivity, style.small, style.color, axes)
-            }
-        }
-    }
-
-    /**
-     * The first time, the wallpaper already on the lock screen becomes the first saved lock
-     * screen, so the switcher never starts empty.
-     */
-    private fun adoptCurrentWallpaper(store: GalleryStore) {
-        if (store.lockScreens.isNotEmpty()) return
-        val wm = WallpaperManager.getInstance(this)
-        val drawable = runCatching { wm.getDrawable(WallpaperManager.FLAG_LOCK) }.getOrNull()
-            ?: runCatching { wm.builtInDrawable }.getOrNull() ?: return
-        val (w, h) = GalleryApplier.screenSize(this)
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        try {
-            drawable.setBounds(0, 0, w, h)
-            drawable.draw(Canvas(bitmap))
-            val path = store.importBitmap(bitmap) ?: return
-            try {
-                store.saveInitial(LockScreen(store.newId(),
-                    GalleryWallpaper(Kind.PHOTO, photos = listOf(path), depth = Keys.DEPTH.read(this)),
-                    clock = CustomClocks.appliedStyle(this, ClockStyle()),
-                    dynamicClock = DynamicClocks.load(this),
-                    extraInfo = ExtraInfoSettings.load(this)))
-            } finally {
-                store.discardImportedPhotos(listOf(path))
-            }
-        } catch (e: Exception) {
-            Log.w("LockScreenGallery", "Could not import the current wallpaper", e)
-        } finally {
-            bitmap.recycle()
+            LockScreenSetup.applyClock(this@LockScreenGalleryActivity, style, tuning,
+                dynamicClock, updateBaseClock)
         }
     }
 
@@ -793,7 +733,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
             "org.lunaris.lockstyles.action.LOCK_SCREEN_CLOCK"
         private const val MAX_SHUFFLE = 30
         private const val FEATURED = 6
-        private val applyMutex = Mutex()
+        private val applyMutex get() = LockScreenSetup.applyMutex
     }
 }
 

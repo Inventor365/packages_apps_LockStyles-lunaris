@@ -60,12 +60,16 @@ class ClockStyleArchive(private val context: Context, private val store: ClockMa
         }
     }
 
-    fun importClock(uri: Uri, checkActive: () -> Unit = {}): ClockStyle {
+    fun importClock(uri: Uri, checkActive: () -> Unit = {}): ClockStyle =
+        importClock({ requireNotNull(context.contentResolver.openInputStream(uri)) }, checkActive)
+
+    /** Imports a clock archive from any stream, e.g. one bundled in the app's resources. */
+    fun importClock(open: () -> InputStream, checkActive: () -> Unit = {}): ClockStyle {
         checkActive()
         val directory = File(context.cacheDir, "clock_import_${UUID.randomUUID()}")
         check(directory.mkdirs())
         try {
-            val contents = requireNotNull(context.contentResolver.openInputStream(uri)).use {
+            val contents = open().use {
                 ClockArchive.read(it, directory, checkActive)
             }
             checkActive()
