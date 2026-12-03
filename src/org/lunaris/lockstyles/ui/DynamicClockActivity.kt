@@ -97,17 +97,21 @@ class DynamicClockActivity : ComponentActivity() {
         if (saving) return
         saving = true
         val editingSize = size
+        val original = requireNotNull(initial)
         lifecycleScope.launch {
             val result = withContext(NonCancellable + Dispatchers.IO) {
                 runCatching {
-                    val saved = DynamicClocks.update(this@DynamicClockActivity) { current ->
+                    GalleryStore.get(this@DynamicClockActivity).updateCurrentDynamicClock { current ->
                         when (editingSize) {
                             DynamicClockSettings.SMALL -> current.copy(small = configuration.small)
                             DynamicClockSettings.LARGE -> current.copy(large = configuration.large)
-                            else -> configuration
+                            else -> current.copy(
+                                enabled = if (configuration.enabled != original.enabled) configuration.enabled else current.enabled,
+                                large = if (configuration.large != original.large) configuration.large else current.large,
+                                small = if (configuration.small != original.small) configuration.small else current.small,
+                            )
                         }
                     }
-                    GalleryStore.get(this@DynamicClockActivity).saveCurrentDynamicClock(saved)
                 }
             }
             saving = false

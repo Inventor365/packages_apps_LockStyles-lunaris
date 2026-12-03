@@ -643,8 +643,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                 if (style.homeClockMainPageOnly) 1 else 0)
             Settings.Secure.putInt(contentResolver, "lock_screen_home_clock_enabled",
                 if (style.showOnHomeScreen && (style.face > 0 || dynamicClock?.enabled == true)) 1 else 0)
-            runCatching { CustomClocks.apply(this@LockScreenGalleryActivity, style.face,
-                style.color, tuning, style.design) }
+            CustomClocks.apply(this@LockScreenGalleryActivity, style.face, style.color, tuning, style.design)
         }
     }
 

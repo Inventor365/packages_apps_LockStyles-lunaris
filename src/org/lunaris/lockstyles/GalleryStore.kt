@@ -63,9 +63,22 @@ class GalleryStore private constructor(private val context: Context) {
     }
 
     @Synchronized
-    fun saveCurrentDynamicClock(configuration: DynamicClockConfiguration) {
-        val current = lockScreens.firstOrNull { it.id == currentId } ?: return
-        save(current.copy(dynamicClock = configuration))
+    fun updateCurrentDynamicClock(transform: (DynamicClockConfiguration) -> DynamicClockConfiguration) {
+        val current = lockScreens.firstOrNull { it.id == currentId }
+        synchronized(DynamicClocks) {
+            val previous = DynamicClocks.load(context)
+            val next = transform(previous)
+            val main = if (next.selectsLargeMakerClock(previous)) {
+                next.largeAsMainClock(CustomClocks.appliedStyle(context, current?.clock ?: ClockStyle()))
+            } else null
+            DynamicClocks.apply(context, next) {
+                if (main != null) CustomClocks.apply(context, main.face, main.color, main.tuning, main.design)
+            }
+            if (current != null) {
+                if (main != null) ClockMakerStore(context).clearDraft(current.id)
+                save(current.copy(clock = main ?: current.clock, dynamicClock = next))
+            }
+        }
     }
 
     fun addListener(listener: () -> Unit) {

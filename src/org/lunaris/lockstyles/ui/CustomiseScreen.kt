@@ -129,6 +129,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.clockmaker.ClockDigitAlignment
+import org.lunaris.lockstyles.ClockMakerStore
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
 import org.lunaris.lockstyles.DynamicClockConfiguration
@@ -199,8 +200,10 @@ private fun CustomiseContent(
     val context = LocalContext.current
     val editClockLabel = stringResource(R.string.gallery_clock)
     var wallpaper by remember { mutableStateOf(initial.wallpaper.copy(effect = 0)) }
-    var clock by remember { mutableStateOf(initial.clock) }
-    var tuning by remember { mutableStateOf(initial.clock.tuning ?: CustomClocks.Tuning.load(context)) }
+    var clock by rememberSaveable(initial.id, stateSaver = clockLayoutSaver) {
+        mutableStateOf(initial.clock.copy(tuning = initial.clock.tuning ?: CustomClocks.Tuning.load(context)))
+    }
+    val tuning = clock.tuning ?: CustomClocks.Tuning()
     var dynamicClock by rememberSaveable(initial.id, stateSaver = dynamicClockSaver) {
         mutableStateOf(initial.dynamicClock ?: if (isCurrent) DynamicClocks.load(context)
             else DynamicClocks.defaults(initial.clock.copy(tuning = tuning)))
@@ -221,6 +224,10 @@ private fun CustomiseContent(
     if (showDynamicClock) {
         DynamicClockScreen(dynamicClock, wallpaper, initial.id, allowPhotoPicking,
             onCancel = { showDynamicClock = false }, onSave = {
+                if (it.selectsLargeMakerClock(dynamicClock)) {
+                    clock = it.largeAsMainClock(clock)
+                    ClockMakerStore(context).clearDraft(initial.id)
+                }
                 dynamicClock = it
                 showDynamicClock = false
                 panelOpen = false
@@ -230,8 +237,7 @@ private fun CustomiseContent(
     if (showMaker) {
         ClockMakerScreen(clock.copy(face = ClockDesign.STYLE, tuning = tuning), wallpaper,
             initial.id, allowPhotoPicking, onCancel = { showMaker = false }, onSave = {
-                clock = it
-                tuning = it.tuning ?: tuning
+                clock = it.copy(tuning = it.tuning ?: tuning)
                 panelOpen = false
                 showMaker = false
             }, dynamicClock = dynamicClock)
@@ -381,7 +387,7 @@ private fun CustomiseContent(
                         if (dynamicClock.enabled) Text(stringResource(R.string.dynamic_clock_base_title),
                             style = MaterialTheme.typography.titleMedium)
                         ClockSheet(clock, tuning, wallpaper, allowPhotoPicking,
-                            { clock = it }, { tuning = it }, onMaker = { showMaker = true }, inPanel = true,
+                            { clock = it.copy(tuning = tuning) }, { clock = clock.copy(tuning = it) }, onMaker = { showMaker = true }, inPanel = true,
                             dynamicClock = dynamicClock)
                     }
                     CustomizerTab.SHORTCUTS -> CompositionLocalProvider(LocalCardInset provides 20.dp) {

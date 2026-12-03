@@ -17,6 +17,25 @@ data class DynamicClockConfiguration(
     val small: ClockStyle,
     val large: ClockStyle,
 ) {
+    fun selectsLargeMakerClock(previous: DynamicClockConfiguration): Boolean =
+        enabled && large.face == ClockDesign.STYLE && large.design != null &&
+            (!previous.enabled || large != previous.large)
+
+    fun largeAsMainClock(main: ClockStyle): ClockStyle {
+        val target = requireNotNull(large.design)
+        val existing = main.design?.takeIf { main.face == ClockDesign.STYLE && it.id == target.id }
+        val design = if (existing == null) target else {
+            val byId = existing.elements.associateBy { it.id }
+            target.copy(elements = target.elements.map { element ->
+                val saved = byId[element.id]
+                if (saved?.aodLayoutConfigured == true) element.configureAod(saved.aodStyle) else element
+            })
+        }
+        return large.copy(design = design, showOnHomeScreen = main.showOnHomeScreen,
+            useSmallHomeClock = main.useSmallHomeClock, homeClockMainPageOnly = main.homeClockMainPageOnly,
+            homeLayout = main.homeLayout)
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
         .put(DynamicClockSettings.SMALL, small.toJson())
@@ -64,14 +83,11 @@ object DynamicClocks {
     }
 
     @Synchronized
-    fun apply(context: Context, configuration: DynamicClockConfiguration) {
+    fun apply(context: Context, configuration: DynamicClockConfiguration, beforeWrite: () -> Unit = {}) {
         val resolver = context.contentResolver
-        check(Settings.Secure.putString(resolver, DynamicClockSettings.LAYOUTS, DynamicClockSettings.encode(configuration.toJson())))
+        val layouts = DynamicClockSettings.encode(configuration.toJson())
+        beforeWrite()
+        check(Settings.Secure.putString(resolver, DynamicClockSettings.LAYOUTS, layouts))
         check(Settings.Secure.putInt(resolver, DynamicClockSettings.ENABLED, if (configuration.enabled) 1 else 0))
-    }
-
-    @Synchronized
-    fun update(context: Context, transform: (DynamicClockConfiguration) -> DynamicClockConfiguration): DynamicClockConfiguration {
-        return transform(load(context)).also { apply(context, it) }
     }
 }

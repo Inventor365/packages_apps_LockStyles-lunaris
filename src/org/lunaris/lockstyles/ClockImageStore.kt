@@ -105,7 +105,7 @@ class ClockImageStore(private val context: Context) {
     private fun pruneUnused(keepIds: Set<String>) {
         val references = storage.getSharedPreferences("clock_maker", Context.MODE_PRIVATE).all.values.filterIsInstance<String>() +
             context.getSharedPreferences("wallpaper_gallery", Context.MODE_PRIVATE).all.values.filterIsInstance<String>() +
-            listOfNotNull(Settings.Secure.getString(resolver, ClockDesign.SETTING),
+            listOfNotNull(DynamicClockSettings.decode(Settings.Secure.getString(resolver, ClockDesign.SETTING))?.toString(),
                 DynamicClockSettings.decode(Settings.Secure.getString(resolver, DynamicClockSettings.LAYOUTS))?.toString())
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         directory.listFiles()?.forEach { file ->

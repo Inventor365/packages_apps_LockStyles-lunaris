@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import org.lunaris.lockstyles.GalleryStore
-import org.lunaris.lockstyles.DynamicClocks
 
 /** Which settings table a key lives in. */
 enum class Table { SYSTEM, SECURE }
@@ -88,8 +87,7 @@ fun <T> LockSetting<T>.state(): MutableState<T> {
                 set(v) {
                     inner.value = v
                     if (this@state === Keys.DYNAMIC_CLOCK) {
-                        val configuration = DynamicClocks.update(context) { it.copy(enabled = v == true) }
-                        GalleryStore.get(context).saveCurrentDynamicClock(configuration)
+                        GalleryStore.get(context).updateCurrentDynamicClock { it.copy(enabled = v == true) }
                     } else write(context, v)
                     if (ExtraInfoSettings.contains(this@state)) {
                         GalleryStore.get(context).saveCurrentExtraInfo()

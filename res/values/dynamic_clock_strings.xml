@@ -9,7 +9,7 @@
     <string name="dynamic_clock_use_big_summary">Copy the big clock at the same position, then adjust its size or stretch. Matching digits smoothly stretch or compress when notifications change.</string>
     <string name="dynamic_clock_large_summary">Layout shown when there are no lockscreen notifications</string>
     <string name="dynamic_clock_edit">Edit layout</string>
-    <string name="dynamic_clock_aod_summary">Your existing AOD clock keeps its own layout, style and animations.</string>
+    <string name="dynamic_clock_aod_summary">With Dynamic Clock enabled, saving a large Clock Maker design also selects it in the main Clock Maker, where you can edit its AOD layout.</string>
     <string name="dynamic_clock_small_maker">Small Clock Maker</string>
     <string name="dynamic_clock_large_maker">Large Clock Maker</string>
     <string name="dynamic_clock_import_font">Import font</string>

@@ -763,7 +763,7 @@ object CustomClocks {
     fun apply(context: Context, style: Int, color: Int?, tuning: Tuning? = null, design: ClockDesign? = null) {
         val resolver = context.contentResolver
         if (style == ClockDesign.STYLE) {
-            Settings.Secure.putString(resolver, ClockDesign.SETTING, (design ?: ClockDesign()).toJson().toString())
+            check(Settings.Secure.putString(resolver, ClockDesign.SETTING, (design ?: ClockDesign()).toSetting()))
         }
         val before = runCatching { Settings.Secure.getInt(resolver, KEY_STYLE, 0) }.getOrDefault(0)
         Settings.Secure.putInt(resolver, KEY_STYLE, style)

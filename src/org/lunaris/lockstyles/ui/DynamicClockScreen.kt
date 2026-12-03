@@ -75,7 +75,7 @@ internal val dynamicClockSaver = Saver<DynamicClockConfiguration, String>(
     save = { it.toJson().toString() },
     restore = { runCatching { DynamicClockConfiguration.fromJson(JSONObject(it)) }.getOrNull() },
 )
-private val clockLayoutSaver = Saver<ClockStyle, String>(
+internal val clockLayoutSaver = Saver<ClockStyle, String>(
     save = { it.toJson().toString() },
     restore = { runCatching { ClockStyle.fromJson(JSONObject(it)) }.getOrNull() },
 )
