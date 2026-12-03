@@ -169,13 +169,13 @@ private fun ClockLayoutEditor(initial: ClockStyle, small: Boolean, wallpaper: Ga
     val makerStore = remember(context) { ClockMakerStore(context) }
     var clock by rememberSaveable(draftKey, stateSaver = clockLayoutSaver) {
         mutableStateOf(initial.copy(small = small, tuning = initial.tuning ?: CustomClocks.Tuning(),
-            showOnHomeScreen = false, homeLayout = null))
+            showOnHomeScreen = false, homeClockMainPageOnly = false, homeLayout = null))
     }
     var maker by rememberSaveable(draftKey) { mutableStateOf(false) }
     if (maker) {
         ClockMakerScreen(clock.copy(face = ClockDesign.STYLE), wallpaper, draftKey, allowImport,
             onCancel = { maker = false }, onSave = {
-                clock = it.copy(small = small, showOnHomeScreen = false, homeLayout = null)
+                clock = it.copy(small = small, showOnHomeScreen = false, homeClockMainPageOnly = false, homeLayout = null)
                 maker = false
             }, layoutSize = small)
         return
@@ -192,7 +192,7 @@ private fun ClockLayoutEditor(initial: ClockStyle, small: Boolean, wallpaper: Ga
                         clock = largeClock.copy(small = true,
                             design = largeClock.design?.copy(id = UUID.randomUUID().toString()),
                             tuning = largeClock.tuning ?: CustomClocks.Tuning(),
-                            showOnHomeScreen = false, homeLayout = null)
+                            showOnHomeScreen = false, homeClockMainPageOnly = false, homeLayout = null)
                         makerStore.clearDraft(draftKey)
                         maker = true
                     })

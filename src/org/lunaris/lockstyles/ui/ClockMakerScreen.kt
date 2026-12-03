@@ -774,7 +774,8 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
             ClockSheet(clock, tuning, wallpaper, allowImport, {
                 color = it.color
                 baseClock = baseClock.copy(showOnHomeScreen = it.showOnHomeScreen,
-                    useSmallHomeClock = it.useSmallHomeClock, homeLayout = it.homeLayout)
+                    useSmallHomeClock = it.useSmallHomeClock,
+                    homeClockMainPageOnly = it.homeClockMainPageOnly, homeLayout = it.homeLayout)
             }, { tuning = it }, showStyles = false, layoutSize = layoutSize, dynamicClock = dynamicClock)
         }
     }

@@ -423,6 +423,7 @@ object CustomClocks {
                 ClockDesign.parse(Settings.Secure.getString(cr, ClockDesign.SETTING)) ?: ClockDesign() else null,
             showOnHomeScreen = Settings.Secure.getInt(cr, "lock_screen_home_clock_enabled", 0) != 0,
             useSmallHomeClock = useSmall,
+            homeClockMainPageOnly = Settings.Secure.getInt(cr, HomeClockLayout.MAIN_PAGE_ONLY_SETTING, 0) != 0,
             homeLayout = if (size != null || top != null || start != null) HomeClockLayout(
                 (size ?: defaults.scale).coerceIn(25, 150), (top ?: defaults.marginTop).coerceIn(0, 2000),
                 (start ?: defaults.marginStart).coerceIn(-2000, 2000)) else null,

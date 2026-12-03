@@ -151,6 +151,7 @@ data class ClockStyle(
     val design: ClockDesign? = null,
     val showOnHomeScreen: Boolean = false,
     val useSmallHomeClock: Boolean = false,
+    val homeClockMainPageOnly: Boolean = false,
     val homeLayout: HomeClockLayout? = null,
     val font: String? = null,
     val stockAxes: Map<String, Float>? = null,
@@ -166,6 +167,7 @@ data class ClockStyle(
             .put("design", design?.toJson() ?: JSONObject.NULL)
             .put("home_screen", showOnHomeScreen)
             .put("home_small_clock", useSmallHomeClock)
+            .put("home_main_page_only", homeClockMainPageOnly)
             .put("home_layout", homeLayout?.toJson() ?: JSONObject.NULL)
             .put("font", font ?: JSONObject.NULL)
             .put("stock_axes", stockAxes?.let { JSONObject(it) } ?: JSONObject.NULL)
@@ -182,6 +184,7 @@ data class ClockStyle(
                 design = json.optJSONObject("design")?.let { runCatching { ClockDesign.fromJson(it) }.getOrNull() },
                 showOnHomeScreen = json.optBoolean("home_screen"),
                 useSmallHomeClock = json.optBoolean("home_small_clock"),
+                homeClockMainPageOnly = json.optBoolean("home_main_page_only"),
                 homeLayout = json.optJSONObject("home_layout")?.let(HomeClockLayout::fromJson),
                 font = json.optString("font").takeIf { it.isNotBlank() && it != "null" },
                 stockAxes = json.optJSONObject("stock_axes")?.let { axes ->
@@ -211,6 +214,7 @@ data class HomeClockLayout(
         const val SIZE_SETTING = "lock_screen_home_clock_size"
         const val TOP_SETTING = "lock_screen_home_clock_margin_top"
         const val START_SETTING = "lock_screen_home_clock_margin_start"
+        const val MAIN_PAGE_ONLY_SETTING = "lock_screen_home_clock_main_page_only"
 
         fun fromTuning(tuning: CustomClocks.Tuning, style: Int) = HomeClockLayout(
             scale = tuning.scale,

@@ -716,6 +716,12 @@ internal fun ClockSheet(
                     subtitle = stringResource(R.string.home_clock_summary), icon = Icons.Rounded.Home)
             }
             if (clock.showOnHomeScreen) {
+                Box(Modifier.padding(horizontal = LocalCardInset.current)) {
+                    SwitchCard(stringResource(R.string.home_clock_main_page_only), clock.homeClockMainPageOnly,
+                        { onChange(clock.copy(homeClockMainPageOnly = it)) },
+                        subtitle = stringResource(R.string.home_clock_main_page_only_summary),
+                        icon = Icons.Rounded.Layers)
+                }
                 if (dynamicClock?.enabled == true) {
                     Box(Modifier.padding(horizontal = LocalCardInset.current)) {
                         SwitchCard(stringResource(R.string.home_clock_use_small), clock.useSmallHomeClock,
