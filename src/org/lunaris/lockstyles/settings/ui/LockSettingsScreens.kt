@@ -9,11 +9,10 @@ package org.lunaris.lockstyles.settings.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -76,8 +75,9 @@ import org.lunaris.lockstyles.settings.Lunaris
 import org.lunaris.lockstyles.settings.LunarisImages
 import org.lunaris.lockstyles.settings.state
 import org.lunaris.lockstyles.settings.ui.components.ModernConfirmDialog
-import org.lunaris.lockstyles.ui.ExpressiveButton
 import org.lunaris.lockstyles.ui.DepthWallpaperPreview
+import org.lunaris.lockstyles.ui.ExpressiveButton
+import org.lunaris.lockstyles.ui.OpenImageDocument
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.ui.LockScreenGalleryActivity
 import org.lunaris.lockstyles.ui.DynamicClockActivity
@@ -409,27 +409,33 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
     val depth by Keys.DEPTH.state()
     val spatial by Keys.DEPTH_SPATIAL.state()
     val autoSubject by Keys.DEPTH_AUTO_SUBJECT.state()
-    var subject by Keys.DEPTH_SUBJECT.state()
+    val subject by Keys.DEPTH_SUBJECT.state()
     val scope = rememberCoroutineScope()
+    var savingSubject by remember { mutableStateOf(false) }
     fun extract() {
         if (!allowPhotoPicking) return
         val started = DepthWallpaper.extractNow(context)
         Toast.makeText(context, if (started) R.string.depthwall_extracting_toast
             else R.string.depthwall_extract_unavailable, Toast.LENGTH_LONG).show()
     }
-    val pickSubject = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (!allowPhotoPicking || uri == null) return@rememberLauncherForActivityResult
+    val pickSubject = rememberLauncherForActivityResult(OpenImageDocument) { uri ->
+        if (!allowPhotoPicking || uri == null || savingSubject) {
+            return@rememberLauncherForActivityResult
+        }
+        savingSubject = true
         scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                LunarisImages.save(context, uri, "depthwallpaper", "DEPTH_WALLPAPER_SUBJECT")
-            }
-            if (saved != null) {
-                Keys.DEPTH_AUTO_SUBJECT.write(context, false)
-                subject = saved
-            } else {
-                Toast.makeText(context, R.string.depthwall_subject_save_failed,
-                    Toast.LENGTH_LONG).show()
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    LunarisImages.save(context, uri, "depthwallpaper", "DEPTH_WALLPAPER_SUBJECT") {
+                        Settings.System.putString(context.contentResolver, Keys.DEPTH_SUBJECT.key, it)
+                    }.also { if (it) Keys.DEPTH_AUTO_SUBJECT.write(context, false) }
+                }
+                if (!saved) {
+                    Toast.makeText(context, R.string.depthwall_subject_save_failed,
+                        Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                savingSubject = false
             }
         }
     }
@@ -460,13 +466,14 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
                 enabled = depth) { enabled -> if (enabled) extract() },
             actionRow(s(R.string.depthwall_file_header_select_title),
                 subject ?: s(R.string.depthwall_file_header_select_summary),
-                enabled = depth && allowPhotoPicking) {
-                pickSubject.launch(PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                enabled = depth && allowPhotoPicking && !savingSubject) {
+                pickSubject.launch(arrayOf("image/*"))
             },
             actionRow(s(R.string.depthwall_clear_subject_title),
                 s(R.string.depthwall_clear_subject_summary),
-                enabled = depth && !subject.isNullOrEmpty()) { confirmClear = true },
+                enabled = depth && !savingSubject && !subject.isNullOrEmpty()) {
+                confirmClear = true
+            },
         ))
         group(null, listOf(
             sliderRow(s(R.string.depthwall_wallpaper_opacity_title), null, Keys.DEPTH_OPACITY,
@@ -612,12 +619,29 @@ private fun UdfpsPage(back: () -> Unit) {
     val s = strings()
     val context = LocalContext.current
     val type by Keys.UDFPS_ICON_TYPE.state()
-    var customIcon by Keys.UDFPS_CUSTOM_ICON.state()
+    val customIcon by Keys.UDFPS_CUSTOM_ICON.state()
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val types = options(R.array.udfps_icon_type_entries, R.array.udfps_icon_type_values)
-    val pickIcon = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        LunarisImages.save(context, uri, "udfps", "UDFPS_CUSTOM_ICON")?.let { customIcon = it }
+    val pickIcon = rememberLauncherForActivityResult(OpenImageDocument) { uri ->
+        if (uri == null || saving) return@rememberLauncherForActivityResult
+        saving = true
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    LunarisImages.save(context, uri, "udfps", "UDFPS_CUSTOM_ICON") {
+                        Settings.System.putString(context.contentResolver, Keys.UDFPS_CUSTOM_ICON.key,
+                            it)
+                    }
+                }
+                if (!saved) {
+                    Toast.makeText(context, R.string.udfps_custom_icon_save_failed,
+                        Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                saving = false
+            }
+        }
     }
     SettingsPage(s(R.string.udfps_cust_title), back) {
         group(null, listOf(
@@ -626,9 +650,9 @@ private fun UdfpsPage(back: () -> Unit) {
                 Keys.UDFPS_ICON_AOD),
             actionRow(s(R.string.udfps_custom_icon_select_title),
                 if (customIcon != null) s(R.string.udfps_custom_icon_selected)
-                else s(R.string.udfps_custom_icon_select_summary), enabled = type == "1") {
-                pickIcon.launch(PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                else s(R.string.udfps_custom_icon_select_summary),
+                enabled = type == "1" && !saving) {
+                pickIcon.launch(arrayOf("image/*"))
             },
         ))
         item {

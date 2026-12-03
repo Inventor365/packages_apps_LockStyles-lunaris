@@ -406,6 +406,7 @@
     <string name="systemui_restart_yes">Yes</string>
     <string name="systemui_restart_not_now">Not now</string>
     <string name="udfps_custom_icon_selected">Custom icon applied</string>
+    <string name="udfps_custom_icon_save_failed">Could not save the selected fingerprint icon.</string>
     <string name="depthwall_clear_subject_confirm_message">This will remove the current depth wallpaper subject image. Continue?</string>
     <string name="systemui_restart_process">Restarting SystemUI to apply changes...</string>
 </resources>

@@ -3,8 +3,6 @@ package org.lunaris.lockstyles.settings.ui
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +36,7 @@ import org.lunaris.lockstyles.settings.AodAvatar
 import org.lunaris.lockstyles.settings.Keys
 import org.lunaris.lockstyles.settings.state
 import org.lunaris.lockstyles.ui.ExpressiveLoadingIndicator
+import org.lunaris.lockstyles.ui.OpenImageDocument
 
 @Composable
 fun AodAvatarSettings(allowPhotoPicking: Boolean = true) {
@@ -51,7 +50,7 @@ fun AodAvatarSettings(allowPhotoPicking: Boolean = true) {
             path?.let { runCatching { AodAvatar.decode(context, it, 256) }.getOrNull() }
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val picker = rememberLauncherForActivityResult(OpenImageDocument) { uri ->
         if (allowPhotoPicking && uri != null) {
             saving = true
             scope.launch {
@@ -73,7 +72,7 @@ fun AodAvatarSettings(allowPhotoPicking: Boolean = true) {
             actionRow(stringResource(R.string.lockscreen_custom_image_title),
                 stringResource(if (path.isNullOrEmpty()) R.string.lockscreen_custom_image_pick_summary
                     else R.string.aod_avatar_selected), enabled = !saving && allowPhotoPicking) {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                picker.launch(arrayOf("image/*"))
             },
             actionRow(stringResource(R.string.aod_avatar_remove), null,
                 enabled = !saving && !path.isNullOrEmpty()) {

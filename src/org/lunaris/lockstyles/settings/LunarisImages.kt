@@ -23,7 +23,9 @@ object LunarisImages {
 
     private const val TAG = "LunarisImages"
 
-    fun save(context: Context, uri: Uri, feature: String, prefix: String): String? =
+    @Synchronized
+    fun save(context: Context, uri: Uri, feature: String, prefix: String,
+            publish: (String) -> Boolean): Boolean =
         runCatching {
             val type = context.contentResolver.getType(uri).orEmpty()
             val keepBytes = type == "image/gif" || type == "image/webp"
@@ -50,6 +52,12 @@ object LunarisImages {
                         }
                     }
                 }
+                if (keepBytes) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    check(bounds.outMimeType == type && bounds.outWidth > 0 && bounds.outHeight > 0)
+                }
+                check(publish(file.absolutePath))
             } catch (e: Exception) {
                 file.delete()
                 throw e
@@ -57,6 +65,6 @@ object LunarisImages {
             // Preserve the old subject if reading or writing the replacement fails.
             dir.listFiles { _, name -> name.startsWith("${prefix}_") }
                 ?.filter { it != file }?.forEach { it.delete() }
-            file.absolutePath
-        }.onFailure { Log.e(TAG, "Could not save $uri for $feature", it) }.getOrNull()
+            true
+        }.onFailure { Log.e(TAG, "Could not save $uri for $feature", it) }.getOrDefault(false)
 }

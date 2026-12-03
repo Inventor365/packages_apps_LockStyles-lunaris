@@ -21,7 +21,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -251,23 +250,20 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         allowPhotoPicking && canUsePrivatePhotos()
                 }
 
-                val pickPhoto = rememberLauncherForActivityResult(
-                    ActivityResultContracts.PickVisualMedia()) { uri ->
+                val pickPhoto = rememberLauncherForActivityResult(OpenImageDocument) { uri ->
                     if (!consumePhotoPick() || uri == null) {
                         return@rememberLauncherForActivityResult
                     }
                     openWallpaper(GalleryWallpaper(Kind.PHOTO, photos = listOf(uri.toString())))
                 }
-                val pickKaleidoscope = rememberLauncherForActivityResult(
-                    ActivityResultContracts.PickVisualMedia()) { uri ->
+                val pickKaleidoscope = rememberLauncherForActivityResult(OpenImageDocument) { uri ->
                     if (!consumePhotoPick() || uri == null) {
                         return@rememberLauncherForActivityResult
                     }
                     openWallpaper(GalleryWallpaper(Kind.KALEIDOSCOPE,
                         photos = listOf(uri.toString())))
                 }
-                val pickShuffle = rememberLauncherForActivityResult(
-                    ActivityResultContracts.PickMultipleVisualMedia(MAX_SHUFFLE)) { uris ->
+                val pickShuffle = rememberLauncherForActivityResult(OpenImageDocuments) { uris ->
                     if (!consumePhotoPick() || uris.isEmpty())
                         return@rememberLauncherForActivityResult
                     if (uris.size > MAX_SHUFFLE) {
@@ -276,7 +272,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             Toast.LENGTH_LONG).show()
                     } else {
                         openWallpaper(GalleryWallpaper(Kind.SHUFFLE,
-                            photos = uris.distinct().map { it.toString() }))
+                            photos = uris.map { it.toString() }))
                     }
                 }
                 val requestPhotos = rememberLauncherForActivityResult(
@@ -311,22 +307,19 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         onPickPhoto = {
                             if (allowPhotoPicking && canUsePrivatePhotos()) {
                                 photoPickTarget = PhotoPickTarget(screen, wallpaperPicker)
-                                pickPhoto.launch(PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                pickPhoto.launch(arrayOf("image/*"))
                             }
                         },
                         onPickShuffle = {
                             if (allowPhotoPicking && canUsePrivatePhotos()) {
                                 photoPickTarget = PhotoPickTarget(screen, wallpaperPicker)
-                                pickShuffle.launch(PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                pickShuffle.launch(arrayOf("image/*"))
                             }
                         },
                         onPickKaleidoscope = {
                             if (allowPhotoPicking && canUsePrivatePhotos()) {
                                 photoPickTarget = PhotoPickTarget(screen, wallpaperPicker)
-                                pickKaleidoscope.launch(PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                pickKaleidoscope.launch(arrayOf("image/*"))
                             }
                         },
                         isReplacing = isReplacing,

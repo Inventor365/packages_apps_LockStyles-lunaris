@@ -9,8 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -66,7 +64,7 @@ fun WallpaperColorPickerDialog(wallpaper: GalleryWallpaper, onDismiss: () -> Uni
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loading by remember { mutableStateOf(true) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+    val picker = rememberLauncherForActivityResult(OpenImageDocument) {
         if (allowPhotoPicking && it != null) source = it
     }
     LaunchedEffect(wallpaper, source, ratio) {
@@ -104,7 +102,7 @@ fun WallpaperColorPickerDialog(wallpaper: GalleryWallpaper, onDismiss: () -> Uni
                     primary = false,
                     enabled = allowPhotoPicking,
                     onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        picker.launch(arrayOf("image/*"))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
