@@ -72,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material.icons.rounded.Block
@@ -130,6 +131,7 @@ import kotlinx.coroutines.withContext
 import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.clockmaker.ClockDigitAlignment
 import org.lunaris.lockstyles.ClockMakerStore
+import org.lunaris.lockstyles.LockscreenApps
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
 import org.lunaris.lockstyles.DynamicClockConfiguration
@@ -1065,17 +1067,39 @@ internal fun TuningSwitch(label: String, checked: Boolean, onChange: (Boolean) -
     }
 }
 
+private data class ShortcutsState(
+    val slots: List<Shortcuts.Slot> = emptyList(),
+    val affordances: List<Shortcuts.Affordance> = emptyList(),
+    val selections: List<Shortcuts.Selection> = emptyList(),
+    val chosenApps: Map<LockscreenApps.Slot, String?> = emptyMap(),
+    val apps: Map<LockscreenApps.Slot, LockscreenAppEntry?> = emptyMap(),
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ShortcutsSheet(shortcuts: Shortcuts) {
+    val context = LocalContext.current
+    val lockscreenApps = remember(context) { LockscreenApps(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf(0) }
-    val state by produceState(Triple(emptyList<Shortcuts.Slot>(),
-            emptyList<Shortcuts.Affordance>(), emptyList<Shortcuts.Selection>()), version) {
+    var pickingSlot by remember { mutableStateOf<LockscreenApps.Slot?>(null) }
+    LaunchedEffect(lockscreenApps) {
+        lockscreenApps.lockStateChanges().collect { version++ }
+    }
+    val state by produceState(ShortcutsState(), version) {
         value = withContext(Dispatchers.IO) {
-            Triple(shortcuts.slots(), shortcuts.affordances(), shortcuts.selections())
+            val chosen = LockscreenApps.Slot.entries.associateWith { lockscreenApps.chosen(it) }
+            ShortcutsState(
+                shortcuts.slots(),
+                shortcuts.affordances(),
+                shortcuts.selections(),
+                chosen,
+                chosen.mapValues { (_, pkg) ->
+                    pkg?.let(lockscreenApps::app)?.let(lockscreenApps::entry)
+                },
+            )
         }
     }
-    val (slots, affordances, selections) = state
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .navigationBarsPadding().padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1085,16 +1109,31 @@ private fun ShortcutsSheet(shortcuts: Shortcuts) {
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(start = LocalCardInset.current, end = LocalCardInset.current, top = 24.dp),
         )
-        slots.forEachIndexed { index, slot ->
+        state.slots.forEachIndexed { index, slot ->
             Text(stringResource(if (index == 0) R.string.gallery_shortcut_left
                 else R.string.gallery_shortcut_right),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = LocalCardInset.current))
-            val chosen = selections.firstOrNull { it.slotId == slot.id }?.affordanceId
+            val appSlot = LockscreenApps.Slot.forSlot(slot.id)
+            val chosen = state.selections.firstOrNull { it.slotId == slot.id }?.affordanceId
             val options: List<Shortcuts.Affordance?> = listOf<Shortcuts.Affordance?>(null) +
-                affordances.filter { it.isEnabled }
-            ShortcutIcons(options, options.indexOfFirst { it?.id == chosen }.coerceAtLeast(0)) { i ->
+                state.affordances.filter {
+                    it.isEnabled && (it.id !in LockscreenApps.Slot.affordanceIds || it.id == appSlot?.affordanceId)
+                }
+            val appIcon = appSlot?.let { state.apps[it]?.icon }
+            ShortcutIcons(
+                options,
+                options.indexOfFirst { it?.id == chosen }.coerceAtLeast(0),
+                iconOverride = { if (appSlot != null && it.id == appSlot.affordanceId) appIcon else null },
+                labelOverride = { if (appSlot != null && it.id == appSlot.affordanceId)
+                    state.apps[appSlot]?.app?.label ?: context.getString(R.string.gallery_shortcut_app) else null },
+            ) { i ->
                 val id = options[i]?.id
+                if (appSlot != null && id == appSlot.affordanceId &&
+                    (state.apps[appSlot] == null || chosen == id)) {
+                    pickingSlot = appSlot
+                    return@ShortcutIcons
+                }
                 scope.launch {
                     withContext(Dispatchers.IO) {
                         if (id == null) shortcuts.unselectAll(slot.id)
@@ -1103,10 +1142,41 @@ private fun ShortcutsSheet(shortcuts: Shortcuts) {
                     version++
                 }
             }
+            AnimatedVisibility(
+                visible = appSlot != null && chosen == appSlot.affordanceId,
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) +
+                    fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) +
+                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                if (appSlot != null) {
+                    LockscreenAppCard(
+                        entry = state.apps[appSlot],
+                        hasChoice = state.chosenApps[appSlot] != null,
+                        onChange = { pickingSlot = appSlot },
+                        modifier = Modifier.padding(horizontal = LocalCardInset.current),
+                    )
+                }
+            }
+        }
+    }
+    pickingSlot?.let { slot ->
+        LockscreenAppPickerSheet(
+            apps = lockscreenApps,
+            selected = state.chosenApps[slot],
+            onDismiss = { pickingSlot = null },
+        ) { entry ->
+            pickingSlot = null
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    lockscreenApps.choose(slot, entry.app.packageName)
+                    shortcuts.select(slot.slotId, slot.affordanceId)
+                }
+                version++
+            }
         }
     }
 }
-
 
 private fun affordanceIcon(
     context: android.content.Context,
@@ -1139,6 +1209,8 @@ private fun affordanceIcon(
 private fun ShortcutIcons(
     options: List<Shortcuts.Affordance?>,
     selected: Int,
+    iconOverride: (Shortcuts.Affordance) -> ImageBitmap? = { null },
+    labelOverride: (Shortcuts.Affordance) -> String? = { null },
     onSelect: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -1157,7 +1229,8 @@ private fun ShortcutIcons(
     ) {
         options.forEachIndexed { index, affordance ->
             val on = index == selected
-            val label = affordance?.name ?: none
+            val label = affordance?.let { labelOverride(it) ?: it.name } ?: none
+            val appBitmap = affordance?.let(iconOverride)
             val interactions = remember { MutableInteractionSource() }
             val corner by animateDpAsState(if (on) 18.dp else 30.dp, spatialDp, label = "shortcut_corner")
             val container by animateColorAsState(
@@ -1207,6 +1280,14 @@ private fun ShortcutIcons(
                     }
 
                     when {
+                        appBitmap != null -> {
+                            Image(
+                                bitmap = appBitmap,
+                                contentDescription = label,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+
                         affordance == null -> {
                             Icon(
                                 Icons.Rounded.Block,
