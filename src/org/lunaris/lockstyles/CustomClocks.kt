@@ -80,6 +80,7 @@ object CustomClocks {
     private const val KEY_AOD_ANIM = "lock_screen_custom_clock_aod_anim"
     private const val KEY_WOBBLE = "lock_screen_custom_clock_wobble_on_charge"
     private const val KEY_WEATHER = "custom_clock_weather"
+    private const val KEY_WEATHER_CONDITION = "custom_clock_weather_condition"
     private const val COLOR_MODE_ACCENT = "accent"
 
     /** Styles whose colours SystemUI never changes. */
@@ -133,6 +134,7 @@ object CustomClocks {
         val aodAnimation: Boolean = true,
         val wobbleOnCharge: Boolean = true,
         val weather: Boolean = true,
+        val weatherCondition: Boolean = false,
     ) {
         fun previewTiltX(homeScreen: Boolean = false): Int =
             if (parallaxEnabled && !homeScreen) 0 else tiltX
@@ -192,6 +194,7 @@ object CustomClocks {
                     aodAnimation = int(KEY_AOD_ANIM, 1) != 0,
                     wobbleOnCharge = int(KEY_WOBBLE, 1) != 0,
                     weather = int(KEY_WEATHER, 1) != 0,
+                    weatherCondition = int(KEY_WEATHER_CONDITION, 0) != 0,
                 )
             }
 
@@ -231,6 +234,7 @@ object CustomClocks {
                     aodAnimation = json.optBoolean("aodAnimation", d.aodAnimation),
                     wobbleOnCharge = json.optBoolean("wobbleOnCharge", d.wobbleOnCharge),
                     weather = json.optBoolean("weather", d.weather),
+                    weatherCondition = json.optBoolean("weatherCondition", d.weatherCondition),
                 )
             }
         }
@@ -267,6 +271,7 @@ object CustomClocks {
             .put("aodAnimation", aodAnimation)
             .put("wobbleOnCharge", wobbleOnCharge)
             .put("weather", weather)
+            .put("weatherCondition", weatherCondition)
 
         fun save(context: Context) {
             val cr = context.contentResolver
@@ -302,6 +307,7 @@ object CustomClocks {
             put(KEY_AOD_ANIM, aodAnimation)
             put(KEY_WOBBLE, wobbleOnCharge)
             put(KEY_WEATHER, weather)
+            put(KEY_WEATHER_CONDITION, weatherCondition)
         }
     }
 

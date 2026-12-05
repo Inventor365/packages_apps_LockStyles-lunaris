@@ -16,7 +16,10 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Process
 import android.os.UserHandle
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.util.Log
 import com.android.internal.app.IAppLockStateListener
 import java.text.Collator
@@ -71,6 +74,35 @@ class LockscreenApps(private val context: Context) {
 
     fun icon(app: App): Drawable? = app.loadIcon(packageManager)
 
+    fun genericIcon(packageName: String): Drawable? {
+        val name = genericIconName(packageName) ?: return null
+        return runCatching {
+            val resources = packageManager.getResourcesForApplication(SYSTEMUI_PACKAGE)
+            val id = resources.getIdentifier("ic_lockscreen_app_$name", "drawable", SYSTEMUI_PACKAGE)
+            if (id == 0) null else resources.getDrawable(id, null)
+        }.onFailure { Log.w(TAG, "Could not load generic icon for $packageName", it) }.getOrNull()
+    }
+
+    private fun genericIconName(packageName: String): String? {
+        GENERIC_ICONS[packageName]?.let { return it }
+        return when {
+            packageName == runCatching {
+                context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+            }.getOrNull() -> "dialer"
+            packageName == runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull() ->
+                "messages"
+            handles(Intent(Intent.ACTION_CREATE_NOTE), packageName) -> "notes"
+            handles(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR), packageName) ->
+                "calculator"
+            handles(Intent(AlarmClock.ACTION_SHOW_ALARMS), packageName) -> "clock"
+            else -> null
+        }
+    }
+
+    private fun handles(intent: Intent, packageName: String): Boolean =
+        packageManager.queryIntentActivities(intent.setPackage(packageName),
+            PackageManager.ResolveInfoFlags.of(0)).isNotEmpty()
+
     fun candidates(): List<App> {
         val collator = Collator.getInstance()
         return packageManager
@@ -120,7 +152,7 @@ class LockscreenApps(private val context: Context) {
     private val excludedPackages: Set<String> by lazy {
         buildSet {
             add(context.packageName)
-            add("com.android.systemui")
+            add(SYSTEMUI_PACKAGE)
             packageManager.resolveActivity(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                 PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
@@ -155,6 +187,26 @@ class LockscreenApps(private val context: Context) {
 
     private companion object {
         const val TAG = "LockscreenApps"
+        const val SYSTEMUI_PACKAGE = "com.android.systemui"
+
+        val GENERIC_ICONS = mapOf(
+            "com.google.android.dialer" to "dialer",
+            "com.android.dialer" to "dialer",
+            "com.google.android.apps.messaging" to "messages",
+            "com.android.messaging" to "messages",
+            "com.google.android.calculator" to "calculator",
+            "com.android.calculator2" to "calculator",
+            "com.google.android.apps.recorder" to "recorder",
+            "com.android.soundrecorder" to "recorder",
+            "com.coloros.soundrecorder" to "recorder",
+            "com.sec.android.app.voicenote" to "recorder",
+            "com.miui.soundrecorder" to "recorder",
+            "com.google.android.apps.bard" to "gemini",
+            "com.google.android.googlequicksearchbox" to "google",
+            "com.google.android.keep" to "notes",
+            "com.google.android.deskclock" to "clock",
+            "com.android.deskclock" to "clock",
+        )
 
         val PRIVILEGED_PERMISSIONS = arrayOf(
             Manifest.permission.WRITE_SECURE_SETTINGS,

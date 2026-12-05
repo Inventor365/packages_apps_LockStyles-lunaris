@@ -72,6 +72,7 @@
     <string name="gallery_clock_aod_animation">Animate on always-on display</string>
     <string name="gallery_clock_wobble">Wobble while charging</string>
     <string name="gallery_clock_weather">Weather</string>
+    <string name="gallery_clock_weather_condition">Weather condition</string>
     <string name="gallery_shortcuts">Shortcuts</string>
     <string name="gallery_shortcut_left">Left</string>
     <string name="gallery_shortcut_right">Right</string>
@@ -81,7 +82,7 @@
     <string name="lockscreen_app_choose">Choose app</string>
     <string name="lockscreen_app_change">Change</string>
     <string name="lockscreen_app_none">No app chosen</string>
-    <string name="lockscreen_app_summary">Opens without unlocking. Photos, files, contacts, messages, calendar and clipboard stay locked, and anything that leaves the app asks you to unlock first.</string>
+    <string name="lockscreen_app_summary">Opens without unlocking. Photos, videos and files stay locked, and anything that leaves the app asks you to unlock first.</string>
     <string name="lockscreen_app_private_warning">This app can show its own content, like chats or saved items, without unlocking.</string>
     <string name="lockscreen_app_unavailable">Not available. Apps with App lock, hidden apps and system apps can\'t open from the lock screen.</string>
     <string name="lockscreen_app_search">Search apps</string>

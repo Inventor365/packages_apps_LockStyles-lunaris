@@ -985,6 +985,10 @@ internal fun ClockSheet(
             TuningSwitch(stringResource(R.string.gallery_clock_weather), tuning.weather) {
                 onTuning(tuning.copy(weather = it))
             }
+            if (tuning.weather) {
+                TuningSwitch(stringResource(R.string.gallery_clock_weather_condition),
+                    tuning.weatherCondition) { onTuning(tuning.copy(weatherCondition = it)) }
+            }
         }
         if (clock.face == 0 && layoutSize == null) {
             Chips(listOf(stringResource(R.string.gallery_clock_large),
@@ -1073,6 +1077,7 @@ private data class ShortcutsState(
     val selections: List<Shortcuts.Selection> = emptyList(),
     val chosenApps: Map<LockscreenApps.Slot, String?> = emptyMap(),
     val apps: Map<LockscreenApps.Slot, LockscreenAppEntry?> = emptyMap(),
+    val glyphs: Map<LockscreenApps.Slot, ImageBitmap?> = emptyMap(),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1089,13 +1094,18 @@ private fun ShortcutsSheet(shortcuts: Shortcuts) {
     val state by produceState(ShortcutsState(), version) {
         value = withContext(Dispatchers.IO) {
             val chosen = LockscreenApps.Slot.entries.associateWith { lockscreenApps.chosen(it) }
+            val apps = chosen.mapValues { (_, pkg) ->
+                pkg?.let(lockscreenApps::app)?.let(lockscreenApps::entry)
+            }
             ShortcutsState(
                 shortcuts.slots(),
                 shortcuts.affordances(),
                 shortcuts.selections(),
                 chosen,
-                chosen.mapValues { (_, pkg) ->
-                    pkg?.let(lockscreenApps::app)?.let(lockscreenApps::entry)
+                apps,
+                apps.mapValues { (_, entry) ->
+                    entry?.let { lockscreenApps.genericIcon(it.app.packageName) }
+                        ?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
                 },
             )
         }
@@ -1121,10 +1131,12 @@ private fun ShortcutsSheet(shortcuts: Shortcuts) {
                     it.isEnabled && (it.id !in LockscreenApps.Slot.affordanceIds || it.id == appSlot?.affordanceId)
                 }
             val appIcon = appSlot?.let { state.apps[it]?.icon }
+            val appGlyph = appSlot?.let { state.glyphs[it] }
             ShortcutIcons(
                 options,
                 options.indexOfFirst { it?.id == chosen }.coerceAtLeast(0),
                 iconOverride = { if (appSlot != null && it.id == appSlot.affordanceId) appIcon else null },
+                glyphOverride = { if (appSlot != null && it.id == appSlot.affordanceId) appGlyph else null },
                 labelOverride = { if (appSlot != null && it.id == appSlot.affordanceId)
                     state.apps[appSlot]?.app?.label ?: context.getString(R.string.gallery_shortcut_app) else null },
             ) { i ->
@@ -1210,6 +1222,7 @@ private fun ShortcutIcons(
     options: List<Shortcuts.Affordance?>,
     selected: Int,
     iconOverride: (Shortcuts.Affordance) -> ImageBitmap? = { null },
+    glyphOverride: (Shortcuts.Affordance) -> ImageBitmap? = { null },
     labelOverride: (Shortcuts.Affordance) -> String? = { null },
     onSelect: (Int) -> Unit
 ) {
@@ -1230,6 +1243,7 @@ private fun ShortcutIcons(
         options.forEachIndexed { index, affordance ->
             val on = index == selected
             val label = affordance?.let { labelOverride(it) ?: it.name } ?: none
+            val appGlyph = affordance?.let(glyphOverride)
             val appBitmap = affordance?.let(iconOverride)
             val interactions = remember { MutableInteractionSource() }
             val corner by animateDpAsState(if (on) 18.dp else 30.dp, spatialDp, label = "shortcut_corner")
@@ -1280,6 +1294,15 @@ private fun ShortcutIcons(
                     }
 
                     when {
+                        appGlyph != null -> {
+                            Image(
+                                bitmap = appGlyph,
+                                contentDescription = label,
+                                modifier = Modifier.size(28.dp),
+                                colorFilter = ColorFilter.tint(tint)
+                            )
+                        }
+
                         appBitmap != null -> {
                             Image(
                                 bitmap = appBitmap,
