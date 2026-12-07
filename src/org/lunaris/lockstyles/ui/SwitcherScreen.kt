@@ -65,6 +65,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -181,6 +183,7 @@ fun SwitcherScreen(
     onDelete: (LockScreen) -> Unit,
     onClock: (LockScreen) -> Unit,
     onExit: () -> Unit,
+    canTransfer: Boolean = false,
 ) {
     val aspect = CustomClocks.geometry(LocalContext.current).aspect
     var changes by remember { mutableIntStateOf(0) }
@@ -198,7 +201,8 @@ fun SwitcherScreen(
     val current = remember(carousel, currentId) {
         carousel.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     }
-    val pager = rememberPagerState(initialPage = current) { carousel.size }
+    val latestCarousel = rememberUpdatedState(carousel)
+    val pager = rememberPagerState(initialPage = current) { latestCarousel.value.size }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val zoom = remember { Animatable(if (zoomIn) 1f else 0f) }
@@ -211,6 +215,8 @@ fun SwitcherScreen(
     var draftHidden by remember { mutableStateOf(emptySet<String>()) }
     var pendingDelete by remember { mutableStateOf<LockScreen?>(null) }
     var removingId by remember { mutableStateOf<String?>(null) }
+    var focusId by remember { mutableStateOf<String?>(null) }
+    val transfer = rememberLockScreenTransfer(canTransfer) { focusId = it.id }
 
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -226,6 +232,14 @@ fun SwitcherScreen(
     /** Read only from callbacks and draw code, so a swipe or zoom does not recompose the screen. */
     fun interactive() = settled && !pager.isScrollInProgress
     fun chrome() = (1f - zoom.value).coerceIn(0f, 1f)
+
+    LaunchedEffect(focusId, carousel) {
+        val index = carousel.indexOfFirst { it.id == focusId }
+        if (index >= 0) {
+            focusId = null
+            pager.animateScrollToPage(index)
+        }
+    }
 
     LaunchedEffect(lockScreens.isEmpty()) {
         if (lockScreens.isEmpty()) zoom.snapTo(0f)
@@ -288,8 +302,10 @@ fun SwitcherScreen(
                     editing = editing,
                     canEdit = lockScreens.isNotEmpty(),
                     canApply = carousel.isNotEmpty(),
+                    canImport = canTransfer,
                     modifier = chromeLayer,
                     onExit = { if (settled) onExit() },
+                    onImport = { if (interactive()) transfer.import() },
                     onEdit = ::startEditing,
                     onApply = { carousel.getOrNull(pager.currentPage)?.let { zoomOut(it, onApply) } },
                     onCancel = { finishEditing(save = false) },
@@ -327,6 +343,7 @@ fun SwitcherScreen(
                         CarouselTitle(
                             shown = { carousel.getOrNull(pager.currentPage) },
                             currentId = currentId,
+                            canSave = canTransfer,
                             modifier = chromeLayer,
                         )
                         if (carousel.isEmpty()) {
@@ -339,9 +356,10 @@ fun SwitcherScreen(
                             val pageWidth = cardWidth + CardFrame * 2
                             val sidePadding = ((maxWidth - pageWidth) / 2).coerceAtLeast(0.dp)
                             val deleteThreshold = with(density) { minOf(120.dp, cardHeight * 0.3f).toPx() }
+                            val saveThreshold = deleteThreshold
                             HorizontalPager(
                                 state = pager,
-                                key = { carousel[it].id },
+                                key = { latestCarousel.value.getOrNull(it)?.id ?: it },
                                 contentPadding = PaddingValues(horizontal = sidePadding),
                                 pageSize = PageSize.Fixed(pageWidth),
                                 pageSpacing = 12.dp,
@@ -349,11 +367,12 @@ fun SwitcherScreen(
                                 userScrollEnabled = settled,
                                 modifier = Modifier.fillMaxSize(),
                             ) { page ->
-                                val lockScreen = carousel[page]
+                                val lockScreen = latestCarousel.value.getOrNull(page) ?: return@HorizontalPager
                                 val isCurrent = page == pager.currentPage
                                 val isLive = page == pager.settledPage
                                 var dragY by remember(lockScreen.id) { mutableFloatStateOf(0f) }
                                 var armed by remember(lockScreen.id) { mutableStateOf(false) }
+                                var saveArmed by remember(lockScreen.id) { mutableStateOf(false) }
                                 val lift = remember(lockScreen.id) { Animatable(0f) }
                                 val awaitingConfirm = pendingDelete?.id == lockScreen.id
                                 val removing = removingId == lockScreen.id
@@ -366,6 +385,7 @@ fun SwitcherScreen(
                                     } else if (!awaitingConfirm && lift.value != 0f) {
                                         dragY = 0f
                                         armed = false
+                                        saveArmed = false
                                         lift.animateTo(0f, spring)
                                     }
                                 }
@@ -373,6 +393,7 @@ fun SwitcherScreen(
                                     if (!isLive && !awaitingConfirm && lift.value != 0f) {
                                         dragY = 0f
                                         armed = false
+                                        saveArmed = false
                                         lift.animateTo(0f, spring)
                                     }
                                 }
@@ -381,23 +402,35 @@ fun SwitcherScreen(
                                     (pager.currentPage - page) + pager.currentPageOffsetFraction
                                 fun selection() = 1f - min(1f, abs(pageOffset()))
                                 fun reveal() = (-lift.value / deleteThreshold).coerceIn(0f, 1f)
+                                fun saveReveal() = (lift.value / saveThreshold).coerceIn(0f, 1f)
                                 fun select() {
                                     if (interactive()) scope.launch { pager.animateScrollToPage(page) }
                                 }
 
                                 val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
                                 val deleteLabel = stringResource(R.string.gallery_delete)
+                                val saveLabel = stringResource(R.string.gallery_save_preset)
                                 val outlineColor = MaterialTheme.colorScheme.primary
 
                                 Box(Modifier.width(pageWidth).fillMaxHeight(),
                                     contentAlignment = Alignment.Center) {
                                     if (isLive) {
                                         Box(Modifier.size(cardWidth, cardHeight)) {
-                                            DeleteHint(
+                                            SwipeHint(
+                                                icon = Icons.Rounded.Delete,
+                                                destructive = true,
                                                 reveal = ::reveal,
                                                 armed = armed,
                                                 modifier = Modifier.align(Alignment.BottomCenter)
                                                     .padding(bottom = 20.dp),
+                                            )
+                                            if (canTransfer) SwipeHint(
+                                                icon = Icons.Rounded.SaveAlt,
+                                                destructive = false,
+                                                reveal = ::saveReveal,
+                                                armed = saveArmed,
+                                                modifier = Modifier.align(Alignment.TopCenter)
+                                                    .padding(top = 20.dp),
                                             )
                                         }
                                     }
@@ -407,7 +440,7 @@ fun SwitcherScreen(
                                                 val offset = pageOffset()
                                                 val distance = min(1f, abs(offset))
                                                 val side = 1f - (1f - SideCardScale) * distance
-                                                val lifted = 1f - 0.06f * reveal()
+                                                val lifted = 1f - 0.06f * maxOf(reveal(), saveReveal())
                                                 scaleX = side * lifted
                                                 scaleY = side * lifted
                                                 translationX = offset.coerceIn(-1f, 1f) *
@@ -451,13 +484,19 @@ fun SwitcherScreen(
                                                         .recordInto(layer)
                                                         .semantics(mergeDescendants = true) {
                                                             contentDescription = label
-                                                            customActions = listOf(
+                                                            customActions = listOfNotNull(
                                                                 CustomAccessibilityAction(deleteLabel) {
                                                                     if (interactive()) {
                                                                         pendingDelete = lockScreen
                                                                         true
                                                                     } else false
-                                                                })
+                                                                },
+                                                                if (canTransfer) CustomAccessibilityAction(saveLabel) {
+                                                                    if (interactive()) {
+                                                                        transfer.save(lockScreen)
+                                                                        true
+                                                                    } else false
+                                                                } else null)
                                                         }
                                                         .onGloballyPositioned {
                                                             if (dragY == 0f && lift.value == 0f) {
@@ -465,11 +504,12 @@ fun SwitcherScreen(
                                                                 cardBounds = it.boundsInRoot()
                                                             }
                                                         }
-                                                        .pointerInput(lockScreen.id, deleteThreshold) {
+                                                        .pointerInput(lockScreen.id, deleteThreshold, canTransfer) {
                                                             var allowed = false
                                                             fun settleBack() {
                                                                 dragY = 0f
                                                                 armed = false
+                                                                saveArmed = false
                                                                 scope.launch { lift.animateTo(0f, spring) }
                                                             }
                                                             detectVerticalDragGestures(
@@ -482,23 +522,34 @@ fun SwitcherScreen(
                                                                         scope.launch {
                                                                             lift.animateTo(-deleteThreshold, spring)
                                                                         }
+                                                                    } else if (canTransfer && dragY >= saveThreshold) {
+                                                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                                                        transfer.save(lockScreen)
+                                                                        settleBack()
                                                                     } else settleBack()
                                                                 },
                                                                 onDragCancel = { if (allowed) settleBack() },
                                                             ) { change, dy ->
                                                                 if (allowed) {
                                                                     change.consume()
-                                                                    dragY = (dragY + dy).coerceAtMost(0f)
-                                                                    val travel = -dragY
-                                                                    val shownTravel = if (travel <= deleteThreshold) travel
-                                                                        else deleteThreshold + (travel - deleteThreshold) * 0.35f
-                                                                    val nowArmed = travel >= deleteThreshold
-                                                                    if (nowArmed != armed) {
+                                                                    dragY = (dragY + dy).let {
+                                                                        if (canTransfer) it else it.coerceAtMost(0f)
+                                                                    }
+                                                                    val threshold = if (dragY < 0f) deleteThreshold else saveThreshold
+                                                                    val travel = abs(dragY)
+                                                                    val shownTravel = if (travel <= threshold) travel
+                                                                        else threshold + (travel - threshold) * 0.35f
+                                                                    val nowArmed = travel >= threshold && dragY < 0f
+                                                                    val nowSaveArmed = travel >= threshold && dragY > 0f
+                                                                    if (nowArmed != armed || nowSaveArmed != saveArmed) {
                                                                         armed = nowArmed
+                                                                        saveArmed = nowSaveArmed
                                                                         haptic.performHapticFeedback(
                                                                             HapticFeedbackType.TextHandleMove)
                                                                     }
-                                                                    scope.launch { lift.snapTo(-shownTravel) }
+                                                                    scope.launch {
+                                                                        lift.snapTo(if (dragY < 0f) -shownTravel else shownTravel)
+                                                                    }
                                                                 }
                                                             }
                                                         },
@@ -537,7 +588,7 @@ fun SwitcherScreen(
                                                     .align(Alignment.BottomCenter)
                                                     .padding(bottom = 16.dp)
                                                     .graphicsLayer {
-                                                        alpha = selection() * chrome() * (1f - reveal())
+                                                        alpha = selection() * chrome() * (1f - maxOf(reveal(), saveReveal()))
                                                     },
                                             )
                                         }
@@ -589,6 +640,8 @@ fun SwitcherScreen(
             )
         }
     }
+
+    LockScreenTransferDialogs(transfer)
 
     pendingDelete?.let { target ->
         DeleteConfirmation(
@@ -694,8 +747,10 @@ private fun SwitcherTopBar(
     editing: Boolean,
     canEdit: Boolean,
     canApply: Boolean,
+    canImport: Boolean,
     modifier: Modifier,
     onExit: () -> Unit,
+    onImport: () -> Unit,
     onEdit: () -> Unit,
     onApply: () -> Unit,
     onCancel: () -> Unit,
@@ -719,6 +774,19 @@ private fun SwitcherTopBar(
             else PillButton(stringResource(R.string.gallery_exit), onExit, primary = false)
         }
         Spacer(Modifier.weight(1f))
+        AnimatedVisibility(
+            visible = !editing && canImport,
+            enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
+            exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
+        ) {
+            FilledTonalIconButton(
+                onClick = onImport,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.padding(end = 8.dp).size(40.dp),
+            ) {
+                Icon(Icons.Rounded.FolderOpen, stringResource(R.string.gallery_import_preset), Modifier.size(20.dp))
+            }
+        }
         AnimatedVisibility(
             visible = !editing && canEdit,
             enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
@@ -772,7 +840,7 @@ private fun PillButton(
 }
 
 @Composable
-private fun CarouselTitle(shown: () -> LockScreen?, currentId: String?, modifier: Modifier) {
+private fun CarouselTitle(shown: () -> LockScreen?, currentId: String?, canSave: Boolean, modifier: Modifier) {
     val lockScreen = shown()
     val isApplied = lockScreen != null && lockScreen.id == currentId
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -825,7 +893,7 @@ private fun CarouselTitle(shown: () -> LockScreen?, currentId: String?, modifier
                         }
                     }
                 } else if (lockScreen != null) {
-                    Text(stringResource(R.string.gallery_swipe_hint),
+                    Text(stringResource(if (canSave) R.string.gallery_swipe_hint_save else R.string.gallery_swipe_hint),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -865,15 +933,20 @@ private fun CardActions(onCustomise: () -> Unit, onClock: () -> Unit, modifier: 
 }
 
 @Composable
-private fun DeleteHint(reveal: () -> Float, armed: Boolean, modifier: Modifier) {
+private fun SwipeHint(icon: ImageVector, destructive: Boolean, reveal: () -> Float, armed: Boolean,
+        modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
-    val container by animateColorAsState(if (armed) colors.error else colors.errorContainer,
-        colorSpec, label = "delete_hint_container")
-    val content by animateColorAsState(if (armed) colors.onError else colors.onErrorContainer,
-        colorSpec, label = "delete_hint_content")
+    val container by animateColorAsState(when {
+        destructive -> if (armed) colors.error else colors.errorContainer
+        else -> if (armed) colors.primary else colors.primaryContainer
+    }, colorSpec, label = "swipe_hint_container")
+    val content by animateColorAsState(when {
+        destructive -> if (armed) colors.onError else colors.onErrorContainer
+        else -> if (armed) colors.onPrimary else colors.onPrimaryContainer
+    }, colorSpec, label = "swipe_hint_content")
     val pop by animateFloatAsState(if (armed) 1.15f else 1f,
-        MaterialTheme.motionScheme.fastSpatialSpec(), label = "delete_hint_pop")
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "swipe_hint_pop")
     Box(
         modifier
             .size(56.dp)
@@ -887,7 +960,7 @@ private fun DeleteHint(reveal: () -> Float, armed: Boolean, modifier: Modifier) 
             .background(container, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Delete, null, Modifier.size(26.dp), tint = content)
+        Icon(icon, null, Modifier.size(26.dp), tint = content)
     }
 }
 

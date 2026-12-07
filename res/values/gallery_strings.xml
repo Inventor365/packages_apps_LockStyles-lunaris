@@ -25,6 +25,17 @@
     <string name="gallery_cancel">Cancel</string>
     <string name="gallery_new_lock_screen">New lock screen</string>
     <string name="gallery_swipe_hint">Swipe up on a lock screen to delete it</string>
+    <string name="gallery_swipe_hint_save">Swipe up to delete, or down to save</string>
+    <string name="gallery_save_preset">Save lock screen</string>
+    <string name="gallery_import_preset">Import lock screen</string>
+    <string name="gallery_preset_file_name">%1$s lock screen</string>
+    <string name="gallery_preset_transferring">Preparing lock screen…</string>
+    <string name="gallery_preset_saved">Lock screen saved</string>
+    <string name="gallery_preset_imported">Lock screen imported</string>
+    <string name="gallery_preset_save_error">Could not save lock screen</string>
+    <string name="gallery_preset_save_error_summary">Check that there is enough free storage and that the chosen location can be written to, then try again.</string>
+    <string name="gallery_preset_import_error">Could not import lock screen</string>
+    <string name="gallery_preset_import_error_summary">Choose a lock screen or Clock Maker package from a supported version. Its wallpaper photos, images and fonts must be included, and there must be enough free storage and room in the font library (32 fonts).</string>
     <string name="gallery_edit_title">Edit lock screens</string>
     <string name="gallery_edit_summary">Touch &amp; hold to rearrange. Hide the ones you don\'t want in the carousel.</string>
     <string name="gallery_hidden">Hidden</string>

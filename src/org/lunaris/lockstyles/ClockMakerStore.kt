@@ -137,21 +137,37 @@ class ClockMakerStore(private val context: Context) {
     }
 
     internal fun installArchive(contents: ClockArchive.Contents, directory: File,
-        checkActive: () -> Unit = {}): ClockStyle = synchronized(assetLock) {
+        checkActive: () -> Unit = {}): ClockStyle {
         checkActive()
         val parsed = ClockStyle.fromJson(contents.clock)
-        val tuning = requireNotNull(parsed.tuning)
-        val source = parsed.copy(tuning = tuning.copy(
-            scale = tuning.scale.coerceIn(50, 150), opacity = tuning.opacity.coerceIn(0, 100),
-            marginTop = tuning.marginTop.coerceIn(0, 200), marginStart = tuning.marginStart.coerceIn(-200, 200),
-            rotation = tuning.rotation.coerceIn(-180, 180), tiltX = tuning.tiltX.coerceIn(-75, 75),
-            tiltY = tuning.tiltY.coerceIn(-75, 75), parallaxIntensity = tuning.parallaxIntensity.coerceIn(0, 100),
-            gradientAnchorY = tuning.gradientAnchorY.coerceIn(0, 100),
-            gradientRadius = tuning.gradientRadius.coerceIn(25, 200)))
+        val source = parsed.copy(tuning = requireNotNull(parsed.tuning).clampedForImport())
         val design = requireNotNull(source.design)
+        return installAssets(contents.assets, directory, checkActive) { fontMap, imageMap ->
+            val imported = source.copy(design = design.copy(id = UUID.randomUUID().toString(),
+                elements = design.elements.map { element ->
+                    element.copy(id = UUID.randomUUID().toString(),
+                        font = fontMap[element.font] ?: element.font,
+                        image = imageMap[element.image] ?: element.image)
+                }))
+            val oldDesigns = prefs.getString("designs", "[]")
+            try {
+                check(prefs.edit().putString("designs",
+                    JSONArray().also { a -> (designs + imported).forEach { a.put(it.toJson()) } }.toString()).commit())
+            } catch (e: Exception) {
+                prefs.edit().putString("designs", oldDesigns).commit()
+                throw e
+            }
+            imported
+        }
+    }
+
+    internal fun <T> installAssets(assets: List<ClockArchive.Asset>, directory: File,
+        checkActive: () -> Unit = {},
+        commit: (fonts: Map<String, String>, images: Map<String, String>) -> T): T = synchronized(assetLock) {
+        checkActive()
         val imageStore = ClockImageStore(context)
-        val fontAssets = contents.assets.filter { it.kind == ClockArchive.Kind.FONT }
-        val imageAssets = contents.assets.filter { it.kind == ClockArchive.Kind.IMAGE }
+        val fontAssets = assets.filter { it.kind == ClockArchive.Kind.FONT }
+        val imageAssets = assets.filter { it.kind == ClockArchive.Kind.IMAGE }
         fun staged(asset: ClockArchive.Asset) = File(directory, asset.path.substringAfter('/'))
         val existingFonts = fonts
         val newFonts = mutableListOf<ImportedFont>()
@@ -200,13 +216,6 @@ class ClockMakerStore(private val context: Context) {
             imageMap[asset.reference] = id
             copies += staged(asset) to requireNotNull(imageStore.file(id))
         }
-        val imported = source.copy(design = design.copy(id = UUID.randomUUID().toString(),
-            elements = design.elements.map { element ->
-                element.copy(id = UUID.randomUUID().toString(),
-                    font = fontMap[element.font] ?: element.font,
-                    image = imageMap[element.image] ?: element.image)
-            }))
-        val oldDesigns = prefs.getString("designs", "[]")
         val oldFonts = prefs.getString("fonts", "[]")
         val installed = mutableListOf<File>()
         var committed = false
@@ -219,21 +228,20 @@ class ClockMakerStore(private val context: Context) {
                 pending.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
             }
             checkActive()
-            check(prefs.edit()
-                .putString("designs", JSONArray().also { a -> (designs + imported).forEach { a.put(it.toJson()) } }.toString())
-                .putString("fonts", JSONArray().also { a -> (existingFonts + newFonts).forEach {
-                    a.put(JSONObject().put("id", it.id).put("name", it.name))
-                } }.toString()).commit())
+            check(prefs.edit().putString("fonts", JSONArray().also { a -> (existingFonts + newFonts).forEach {
+                a.put(JSONObject().put("id", it.id).put("name", it.name))
+            } }.toString()).commit())
+            val result = commit(fontMap, imageMap)
             committed = true
+            result
         } finally {
             if (!committed) {
-                prefs.edit().putString("designs", oldDesigns).putString("fonts", oldFonts).commit()
+                prefs.edit().putString("fonts", oldFonts).commit()
                 installed.forEach { it.delete() }
             }
+            ClockFonts.clear()
+            runCatching { resolver.notifyChange(ClockFonts.uri, null) }
         }
-        ClockFonts.clear()
-        runCatching { resolver.notifyChange(ClockFonts.uri, null) }
-        return imported
     }
 
     private companion object {
@@ -252,3 +260,11 @@ class ClockMakerStore(private val context: Context) {
         return hash.digest().joinToString("") { "%02x".format(it) }
     }
 }
+
+internal fun CustomClocks.Tuning.clampedForImport() = copy(
+    scale = scale.coerceIn(50, 150), opacity = opacity.coerceIn(0, 100),
+    marginTop = marginTop.coerceIn(0, 200), marginStart = marginStart.coerceIn(-200, 200),
+    rotation = rotation.coerceIn(-180, 180), tiltX = tiltX.coerceIn(-75, 75),
+    tiltY = tiltY.coerceIn(-75, 75), parallaxIntensity = parallaxIntensity.coerceIn(0, 100),
+    gradientAnchorY = gradientAnchorY.coerceIn(0, 100),
+    gradientRadius = gradientRadius.coerceIn(25, 200))

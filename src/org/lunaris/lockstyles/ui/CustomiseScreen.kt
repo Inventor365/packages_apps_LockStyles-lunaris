@@ -128,6 +128,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.clockmaker.ClockDigitAlignment
 import org.lunaris.lockstyles.ClockMakerStore
@@ -147,6 +148,7 @@ import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.Shortcuts
 import org.lunaris.lockstyles.settings.ExtraInfoSettingsProvider
+import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.ui.AodAvatarSettings
 import org.lunaris.lockstyles.settings.ui.AppWidgetsBottomSheet
 import org.lunaris.lockstyles.settings.ui.ClockFontPicker
@@ -178,10 +180,16 @@ fun CustomiseScreen(
     onDone: (LockScreen, CustomClocks.Tuning) -> Unit,
 ) {
     var extraInfo by remember(initial.id) { mutableStateOf(initial.extraInfo) }
+    val context = LocalContext.current
+    val settingsBefore = rememberSaveable(initial.id) { PresetSettings.load(context).toJson().toString() }
     ExtraInfoSettingsProvider(extraInfo, onChange = { extraInfo = it }) {
         CustomiseContent(initial, isNew, isCurrent, openClock, allowPhotoPicking, shortcuts,
             onCancel, onChangeWallpaper, onDone = { screen, tuning ->
-                onDone(screen.copy(extraInfo = extraInfo), tuning)
+                val changed = PresetSettings.changes(PresetSettings.fromJson(JSONObject(settingsBefore)),
+                    PresetSettings.load(context))
+                val settings = if (changed.isEmpty) screen.settings
+                    else (screen.settings ?: PresetSettings()).mergedWith(changed)
+                onDone(screen.copy(extraInfo = extraInfo, settings = settings), tuning)
             })
     }
 }

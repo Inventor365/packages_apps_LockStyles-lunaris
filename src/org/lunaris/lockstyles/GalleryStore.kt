@@ -13,6 +13,7 @@ import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.PresetSettings
 
 /** Saved lock screens, added wallpaper packs and what the live wallpaper should draw. */
 class GalleryStore private constructor(private val context: Context) {
@@ -54,13 +55,16 @@ class GalleryStore private constructor(private val context: Context) {
     @Synchronized
     fun syncCurrentSettings() {
         val current = lockScreens.firstOrNull { it.id == currentId } ?: return
-        val applied = current.copy(
-            clock = CustomClocks.appliedStyle(context, current.clock),
-            extraInfo = ExtraInfoSettings.load(context),
-            dynamicClock = DynamicClocks.load(context),
-        )
+        val applied = withDeviceSettings(current)
         if (applied != current) save(applied)
     }
+
+    fun withDeviceSettings(lockScreen: LockScreen): LockScreen = lockScreen.copy(
+        clock = CustomClocks.appliedStyle(context, lockScreen.clock),
+        extraInfo = ExtraInfoSettings.load(context),
+        dynamicClock = DynamicClocks.load(context),
+        settings = PresetSettings.load(context),
+    )
 
     @Synchronized
     fun updateCurrentDynamicClock(transform: (DynamicClockConfiguration) -> DynamicClockConfiguration) {

@@ -76,6 +76,7 @@ import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.Shortcuts
 import org.lunaris.lockstyles.StockClock
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.ui.LockStylesTheme
 
 /**
@@ -387,6 +388,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                 screen = Screen.Customise(lockScreen, isNew = false, openClock = true)
                             },
                             onExit = { if (!importing && !applying) finish() },
+                            canTransfer = !deviceLocked,
                         )
                         Screen.Gallery -> WallpaperGallery()
                         is Screen.Customise -> CustomiseScreen(
@@ -571,6 +573,10 @@ class LockScreenGalleryActivity : ComponentActivity() {
                 }
                 val result = withContext(NonCancellable) {
                     applyMutex.withLock {
+                        val wasCurrent = withContext(Dispatchers.IO) {
+                            store.syncCurrentSettings()
+                            lockScreen.id == store.currentId
+                        }
                         val applied = if (updateWallpaper) {
                             withContext(Dispatchers.IO) {
                                 GalleryApplier.apply(this@LockScreenGalleryActivity, lockScreen)
@@ -580,7 +586,13 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             applyClock(lockScreen.clock, tuning ?: lockScreen.clock.tuning, lockScreen.dynamicClock, updateBaseClock)
                             withContext(Dispatchers.IO) {
                                 lockScreen.extraInfo.apply(this@LockScreenGalleryActivity)
-                                store.save(lockScreen, makeCurrent = true)
+                                val saved = if (wasCurrent) {
+                                    lockScreen.copy(settings = PresetSettings.load(this@LockScreenGalleryActivity))
+                                } else {
+                                    lockScreen.settings?.apply(this@LockScreenGalleryActivity)
+                                    lockScreen
+                                }
+                                store.save(saved, makeCurrent = true)
                                 store.pruneImportedPhotos()
                             }
                         }

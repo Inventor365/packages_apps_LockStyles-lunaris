@@ -28,32 +28,11 @@ class ClockStyleArchive(private val context: Context, private val store: ClockMa
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
         val target = File(directory, "${UUID.randomUUID()}-${fileName(clock)}")
-        val fonts = store.fonts.associateBy { it.family }
-        val assets = mutableListOf<ClockArchive.Asset>()
-        design.elements.map { it.font }.distinct().filter { it !in ClockFonts.families }.forEach { family ->
-            checkActive()
-            val header = openFont(family).use { it.readNBytes(4) }
-            val extension = when {
-                header.contentEquals("OTTO".toByteArray(Charsets.US_ASCII)) -> "otf"
-                header.contentEquals(byteArrayOf(0, 1, 0, 0)) -> "ttf"
-                else -> throw IllegalArgumentException("Invalid font")
-            }
-            assets += ClockArchive.Asset(ClockArchive.Kind.FONT, family,
-                (fonts[family]?.name ?: family.removePrefix("bundled:")).take(60),
-                "assets/${assets.size}.$extension")
-        }
-        design.elements.map { it.image }.distinct().filter { it.isNotEmpty() }.forEach { id ->
-            assets += ClockArchive.Asset(ClockArchive.Kind.IMAGE, id, "Image",
-                "assets/${assets.size}.${id.substringAfterLast('.')}")
-        }
+        val assets = assets(design.elements.map { it.font }, design.elements.map { it.image }, checkActive)
         try {
             target.outputStream().use { output ->
-                ClockArchive.write(output, clock.copy(tuning = clock.tuning ?: CustomClocks.Tuning.load(context)).toJson(), assets, checkActive) { asset ->
-                    when (asset.kind) {
-                        ClockArchive.Kind.FONT -> openFont(asset.reference)
-                        ClockArchive.Kind.IMAGE -> requireNotNull(images.file(asset.reference)).inputStream()
-                    }
-                }
+                ClockArchive.write(output, clock.copy(tuning = clock.tuning ?: CustomClocks.Tuning.load(context)).toJson(),
+                    assets, checkActive, ::open)
             }
             return target
         } catch (e: Exception) {
@@ -94,6 +73,40 @@ class ClockStyleArchive(private val context: Context, private val store: ClockMa
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    internal fun assets(fontFamilies: List<String>, imageIds: List<String>, checkActive: () -> Unit = {},
+        skipMissing: Boolean = false): List<ClockArchive.Asset> {
+        val names = store.fonts.associateBy { it.family }
+        val assets = mutableListOf<ClockArchive.Asset>()
+        fontFamilies.distinct().filter { it !in ClockFonts.families }.forEach { family ->
+            checkActive()
+            val header = try {
+                openFont(family).use { it.readNBytes(4) }
+            } catch (e: Exception) {
+                if (skipMissing) return@forEach else throw e
+            }
+            val extension = when {
+                header.contentEquals("OTTO".toByteArray(Charsets.US_ASCII)) -> "otf"
+                header.contentEquals(byteArrayOf(0, 1, 0, 0)) -> "ttf"
+                skipMissing -> return@forEach
+                else -> throw IllegalArgumentException("Invalid font")
+            }
+            assets += ClockArchive.Asset(ClockArchive.Kind.FONT, family,
+                (names[family]?.name ?: family.removePrefix("bundled:")).take(60),
+                "assets/${assets.size}.$extension")
+        }
+        imageIds.distinct().filter { it.isNotEmpty() }.forEach { id ->
+            if (skipMissing && images.file(id)?.isFile != true) return@forEach
+            assets += ClockArchive.Asset(ClockArchive.Kind.IMAGE, id, "Image",
+                "assets/${assets.size}.${id.substringAfterLast('.')}")
+        }
+        return assets
+    }
+
+    internal fun open(asset: ClockArchive.Asset): InputStream = when (asset.kind) {
+        ClockArchive.Kind.FONT -> openFont(asset.reference)
+        ClockArchive.Kind.IMAGE -> requireNotNull(images.file(asset.reference)).inputStream()
     }
 
     private fun openFont(family: String): InputStream = if (family.startsWith("bundled:")) {

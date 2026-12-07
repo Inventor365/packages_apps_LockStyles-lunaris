@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.PresetSettings
 
 /** Everything needed to draw one gallery wallpaper; kept as JSON in [GalleryStore]. */
 data class GalleryWallpaper(
@@ -108,6 +109,7 @@ data class LockScreen(
     val clock: ClockStyle = ClockStyle(),
     val extraInfo: ExtraInfoSettings = ExtraInfoSettings(),
     val dynamicClock: DynamicClockConfiguration? = null,
+    val settings: PresetSettings? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -117,6 +119,7 @@ data class LockScreen(
             .put("clock", clock.toJson())
             .put("extra_info", extraInfo.toJson())
             .put("dynamic_clock", dynamicClock?.toJson() ?: JSONObject.NULL)
+            .apply { settings?.let { put("settings", it.toJson()) } }
 
     companion object {
         fun fromJson(json: JSONObject) =
@@ -130,6 +133,7 @@ data class LockScreen(
                 extraInfo = json.optJSONObject("extra_info")?.let(ExtraInfoSettings::fromJson)
                     ?: ExtraInfoSettings(),
                 dynamicClock = json.optJSONObject("dynamic_clock")?.let(DynamicClockConfiguration::fromJson),
+                settings = json.optJSONObject("settings")?.let(PresetSettings::fromJson),
             )
     }
 }
