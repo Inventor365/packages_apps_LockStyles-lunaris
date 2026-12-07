@@ -130,8 +130,11 @@ class GalleryStore private constructor(private val context: Context) {
         get() = prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet()
 
     @Synchronized
-    fun arrange(order: List<String>, hidden: Set<String>) {
-        val list = lockScreens
+    fun arrange(order: List<String>, hidden: Set<String>, names: Map<String, String?> = emptyMap()) {
+        val list = lockScreens.map { lockScreen ->
+            if (lockScreen.id in names) lockScreen.copy(name = LockScreen.cleanName(names[lockScreen.id]))
+            else lockScreen
+        }
         val byId = list.associateBy { it.id }
         val arranged = order.distinct().mapNotNull(byId::get)
         val rest = list.filter { it.id !in order }

@@ -67,17 +67,17 @@ internal object LockScreenThumbnails {
             value.bitmap.width * value.bitmap.height * 4
     }
 
-    fun latest(lockScreen: LockScreen): Thumbnail? = cache.get(lockScreen)
+    fun latest(lockScreen: LockScreen): Thumbnail? = cache.get(lockScreen.thumbnailKey())
 
     fun has(lockScreen: LockScreen, minute: Long, width: Int): Boolean =
-        cache.get(lockScreen)?.let { it.minute == minute && it.bitmap.width * 4 >= width * 3 } == true
+        cache.get(lockScreen.thumbnailKey())?.let { it.minute == minute && it.bitmap.width * 4 >= width * 3 } == true
 
     fun put(context: Context, lockScreen: LockScreen, bitmap: ImageBitmap, persist: Boolean): Thumbnail {
         val minute = nowMinute()
-        val old = cache.get(lockScreen)
+        val old = cache.get(lockScreen.thumbnailKey())
         if (old != null && old.minute == minute && old.bitmap.width > bitmap.width) return old
         val thumbnail = Thumbnail(bitmap, minute)
-        cache.put(lockScreen, thumbnail)
+        cache.put(lockScreen.thumbnailKey(), thumbnail)
         if (persist) {
             val app = context.applicationContext
             io.launch { write(app, lockScreen, bitmap) }
@@ -86,11 +86,11 @@ internal object LockScreenThumbnails {
     }
 
     suspend fun load(context: Context, lockScreen: LockScreen): Thumbnail? {
-        cache.get(lockScreen)?.let { return it }
+        cache.get(lockScreen.thumbnailKey())?.let { return it }
         return withContext(Dispatchers.IO) {
             val read = read(File(directory(context), fileName(lockScreen))) ?: return@withContext null
-            val current = cache.get(lockScreen)
-            if (current != null) current else read.also { cache.put(lockScreen, it) }
+            val current = cache.get(lockScreen.thumbnailKey())
+            if (current != null) current else read.also { cache.put(lockScreen.thumbnailKey(), it) }
         }
     }
 
@@ -102,21 +102,23 @@ internal object LockScreenThumbnails {
                 if (file.name.endsWith(EXTENSION) && file.name !in wanted) file.delete()
             }
             wanted.forEach { (name, lockScreen) ->
-                if (cache.get(lockScreen) == null) {
+                if (cache.get(lockScreen.thumbnailKey()) == null) {
                     read(File(directory, name))?.let { thumbnail ->
-                        if (cache.get(lockScreen) == null) cache.put(lockScreen, thumbnail)
+                        if (cache.get(lockScreen.thumbnailKey()) == null) cache.put(lockScreen.thumbnailKey(), thumbnail)
                     }
                 }
             }
         }
     }
 
+    private fun LockScreen.thumbnailKey() = if (name == null) this else copy(name = null)
+
     private fun directory(context: Context) =
         File(context.applicationContext.cacheDir, DIRECTORY).apply { mkdirs() }
 
     private fun fileName(lockScreen: LockScreen): String {
         val digest = MessageDigest.getInstance("SHA-1")
-            .digest(lockScreen.toJson().toString().toByteArray())
+            .digest(lockScreen.thumbnailKey().toJson().toString().toByteArray())
         return digest.joinToString("") { "%02x".format(it) } + EXTENSION
     }
 

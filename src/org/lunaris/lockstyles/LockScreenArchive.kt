@@ -44,7 +44,8 @@ class LockScreenArchive(private val context: Context) {
     }
 
     fun fileName(lockScreen: LockScreen): String =
-        context.getString(R.string.gallery_preset_file_name, context.getString(wallpaperLabel(lockScreen.wallpaper)))
+        (lockScreen.name ?: context.getString(R.string.gallery_preset_file_name,
+            context.getString(wallpaperLabel(lockScreen.wallpaper))))
             .replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().take(60)
             .ifEmpty { "Lock screen" } + EXTENSION
 
@@ -112,7 +113,7 @@ class LockScreenArchive(private val context: Context) {
         val current = store.currentId
         val base = store.lockScreens.let { list -> list.firstOrNull { it.id == current } ?: list.firstOrNull() }
             ?.let { if (it.id == current) store.withDeviceSettings(it) else it }
-        val lockScreen = base?.copy(id = store.newId(), clock = clock, dynamicClock = null)
+        val lockScreen = base?.copy(id = store.newId(), clock = clock, dynamicClock = null, name = null)
             ?: LockScreen(store.newId(), GalleryWallpaper(GalleryWallpaper.Kind.PAPER), clock = clock)
         checkActive()
         store.save(lockScreen)

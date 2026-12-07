@@ -60,9 +60,12 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -80,8 +83,10 @@ import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -99,6 +104,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -106,6 +112,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -128,6 +136,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -144,6 +154,10 @@ import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
+
+@Composable
+internal fun lockScreenTitle(lockScreen: LockScreen): String =
+    lockScreen.name ?: stringResource(wallpaperLabel(lockScreen.wallpaper))
 
 fun wallpaperLabel(wallpaper: GalleryWallpaper): Int = when (wallpaper.kind) {
     Kind.COLOUR -> R.string.gallery_colour
@@ -214,6 +228,7 @@ fun SwitcherScreen(
     val draft = remember { mutableStateListOf<LockScreen>() }
     var draftHidden by remember { mutableStateOf(emptySet<String>()) }
     var pendingDelete by remember { mutableStateOf<LockScreen?>(null) }
+    var renaming by remember { mutableStateOf<LockScreen?>(null) }
     var removingId by remember { mutableStateOf<String?>(null) }
     var focusId by remember { mutableStateOf<String?>(null) }
     val transfer = rememberLockScreenTransfer(canTransfer) { focusId = it.id }
@@ -275,7 +290,12 @@ fun SwitcherScreen(
     }
 
     fun finishEditing(save: Boolean) {
-        if (save) store.arrange(draft.map { it.id }, draftHidden)
+        if (save) {
+            val saved = lockScreens.associate { it.id to it.name }
+            store.arrange(draft.map { it.id }, draftHidden,
+                names = draft.filter { it.name != saved[it.id] }.associate { it.id to it.name })
+        }
+        renaming = null
         editing = false
     }
 
@@ -337,6 +357,7 @@ fun SwitcherScreen(
                                 }
                             },
                             onDelete = { pendingDelete = it },
+                            onRename = { renaming = it },
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -407,7 +428,7 @@ fun SwitcherScreen(
                                     if (interactive()) scope.launch { pager.animateScrollToPage(page) }
                                 }
 
-                                val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
+                                val label = lockScreenTitle(lockScreen)
                                 val deleteLabel = stringResource(R.string.gallery_delete)
                                 val saveLabel = stringResource(R.string.gallery_save_preset)
                                 val outlineColor = MaterialTheme.colorScheme.primary
@@ -643,6 +664,18 @@ fun SwitcherScreen(
 
     LockScreenTransferDialogs(transfer)
 
+    renaming?.let { target ->
+        RenameDialog(
+            lockScreen = target,
+            onDismiss = { renaming = null },
+            onConfirm = { name ->
+                renaming = null
+                val index = draft.indexOfFirst { it.id == target.id }
+                if (editing && index >= 0) draft[index] = draft[index].copy(name = name)
+            },
+        )
+    }
+
     pendingDelete?.let { target ->
         DeleteConfirmation(
             lockScreen = target,
@@ -851,7 +884,7 @@ private fun CarouselTitle(shown: () -> LockScreen?, currentId: String?, canSave:
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AnimatedContent(
-            targetState = lockScreen?.let { wallpaperLabel(it.wallpaper) },
+            targetState = lockScreen?.let { lockScreenTitle(it) },
             transitionSpec = {
                 (fadeIn(effects) + slideInVertically(spatial) { it / 2 }) togetherWith
                     (fadeOut(effects) + slideOutVertically(spatial) { -it / 2 }) using
@@ -860,7 +893,7 @@ private fun CarouselTitle(shown: () -> LockScreen?, currentId: String?, canSave:
             label = "carousel_title",
         ) { title ->
             Text(
-                title?.let { stringResource(it) } ?: stringResource(R.string.gallery_title),
+                title ?: stringResource(R.string.gallery_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
@@ -1083,6 +1116,7 @@ private fun EditGrid(
     aspect: Float,
     onToggleHidden: (LockScreen) -> Unit,
     onDelete: (LockScreen) -> Unit,
+    onRename: (LockScreen) -> Unit,
     modifier: Modifier,
 ) {
     val grid = rememberLazyGridState()
@@ -1273,6 +1307,7 @@ private fun EditGrid(
                         },
                         onToggleHidden = { onToggleHidden(lockScreen) },
                         onDelete = { onDelete(lockScreen) },
+                        onRename = { onRename(lockScreen) },
                         onMoveEarlier = if (index > 0) {{ move(index, index - 1) }} else null,
                         onMoveLater = if (index < draft.lastIndex) {{ move(index, index + 1) }} else null,
                         modifier = placement,
@@ -1294,11 +1329,13 @@ private fun EditCard(
     appear: () -> Float,
     onToggleHidden: () -> Unit,
     onDelete: () -> Unit,
+    onRename: () -> Unit,
     onMoveEarlier: (() -> Unit)?,
     onMoveLater: (() -> Unit)?,
     modifier: Modifier,
 ) {
-    val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
+    val label = lockScreenTitle(lockScreen)
+    val renameLabel = stringResource(R.string.gallery_rename)
     val hiddenLabel = stringResource(R.string.gallery_hidden)
     val deleteLabel = stringResource(R.string.gallery_delete)
     val earlierLabel = stringResource(R.string.gallery_move_earlier)
@@ -1321,6 +1358,7 @@ private fun EditCard(
                 customActions = listOfNotNull(
                     onMoveEarlier?.let { CustomAccessibilityAction(earlierLabel) { it(); true } },
                     onMoveLater?.let { CustomAccessibilityAction(laterLabel) { it(); true } },
+                    CustomAccessibilityAction(renameLabel) { onRename(); true },
                     CustomAccessibilityAction(deleteLabel) { onDelete(); true },
                 )
             },
@@ -1383,15 +1421,76 @@ private fun EditCard(
                 )
             }
         }
-        Text(
-            if (isHidden) hiddenLabel else label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isHidden) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .clickable(onClickLabel = renameLabel, onClick = onRename)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isHidden) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Rounded.Edit, null, Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+@Composable
+private fun RenameDialog(lockScreen: LockScreen, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
+    val fallback = stringResource(wallpaperLabel(lockScreen.wallpaper))
+    var text by rememberSaveable(lockScreen.id) { mutableStateOf(lockScreen.name.orEmpty()) }
+    val focus = remember { FocusRequester() }
+    fun confirm() = onConfirm(LockScreen.cleanName(text))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        icon = { Icon(Icons.Rounded.Edit, null) },
+        title = {
+            Text(stringResource(R.string.gallery_rename_title),
+                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = LockScreen.limitName(it) },
+                singleLine = true,
+                placeholder = { Text(fallback, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingText = { Text(stringResource(R.string.gallery_rename_summary)) },
+                trailingIcon = if (text.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { text = "" }) {
+                            Icon(Icons.Rounded.Close, stringResource(R.string.gallery_rename_clear))
+                        }
+                    }
+                } else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            LaunchedEffect(focus) { focus.requestFocus() }
+        },
+        confirmButton = {
+            Button(onClick = { confirm() }, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.gallery_rename_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.gallery_cancel))
+            }
+        },
+    )
 }
 
 @Composable

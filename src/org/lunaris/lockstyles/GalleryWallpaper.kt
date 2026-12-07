@@ -110,6 +110,7 @@ data class LockScreen(
     val extraInfo: ExtraInfoSettings = ExtraInfoSettings(),
     val dynamicClock: DynamicClockConfiguration? = null,
     val settings: PresetSettings? = null,
+    val name: String? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -120,6 +121,7 @@ data class LockScreen(
             .put("extra_info", extraInfo.toJson())
             .put("dynamic_clock", dynamicClock?.toJson() ?: JSONObject.NULL)
             .apply { settings?.let { put("settings", it.toJson()) } }
+            .apply { name?.let { put("name", it) } }
 
     companion object {
         fun fromJson(json: JSONObject) =
@@ -134,7 +136,16 @@ data class LockScreen(
                     ?: ExtraInfoSettings(),
                 dynamicClock = json.optJSONObject("dynamic_clock")?.let(DynamicClockConfiguration::fromJson),
                 settings = json.optJSONObject("settings")?.let(PresetSettings::fromJson),
+                name = if (json.isNull("name")) null else cleanName(json.optString("name")),
             )
+
+        const val MAX_NAME_LENGTH = 40
+
+        fun limitName(name: String): String = if (name.length <= MAX_NAME_LENGTH) name
+            else name.take(MAX_NAME_LENGTH).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }
+
+        fun cleanName(name: String?): String? =
+            name?.replace(Regex("\\s+"), " ")?.trim()?.let(::limitName)?.trim()?.takeIf { it.isNotEmpty() }
     }
 }
 
