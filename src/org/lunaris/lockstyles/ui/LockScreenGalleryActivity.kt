@@ -386,6 +386,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             onClock = { lockScreen ->
                                 screen = Screen.Customise(lockScreen, isNew = false, openClock = true)
                             },
+                            onExit = { if (!importing && !applying) finish() },
                         )
                         Screen.Gallery -> WallpaperGallery()
                         is Screen.Customise -> CustomiseScreen(

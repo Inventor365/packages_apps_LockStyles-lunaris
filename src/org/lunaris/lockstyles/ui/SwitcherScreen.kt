@@ -1,83 +1,137 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package org.lunaris.lockstyles.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.launch
-import org.lunaris.lockstyles.GalleryRenderer
 import org.lunaris.lockstyles.CustomClocks
+import org.lunaris.lockstyles.GalleryRenderer
 import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
@@ -101,12 +155,15 @@ fun wallpaperLabel(wallpaper: GalleryWallpaper): Int = when (wallpaper.kind) {
     Kind.SHUFFLE -> R.string.gallery_photo_shuffle
 }
 
-/**
- * Long-press on the lock screen lands here: swipe through lock screens, tap one to use it. As on
- * iOS, the lock screen shrinks into its card on the way in and grows back out of it on the way
- * to applying or customising.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val CardCorner = 28.dp
+private val CardFrame = 6.dp
+private val OutlineWidth = 3.dp
+private const val SideCardScale = 0.84f
+
+private class CardAnchor {
+    var coordinates: LayoutCoordinates? = null
+}
+
 @Composable
 fun SwitcherScreen(
     store: GalleryStore,
@@ -117,6 +174,7 @@ fun SwitcherScreen(
     onAdd: () -> Unit,
     onDelete: (LockScreen) -> Unit,
     onClock: (LockScreen) -> Unit,
+    onExit: () -> Unit,
 ) {
     val aspect = CustomClocks.geometry(LocalContext.current).aspect
     var changes by remember { mutableIntStateOf(0) }
@@ -126,20 +184,34 @@ fun SwitcherScreen(
         onDispose { store.removeListener(listener) }
     }
     val lockScreens = remember(version, changes) { store.lockScreens }
-    val current = remember(version, changes) {
-        lockScreens.indexOfFirst { it.id == store.currentId }.coerceAtLeast(0)
+    val hidden = remember(version, changes) { store.hiddenIds }
+    val currentId = remember(version, changes) { store.currentId }
+    val carousel = remember(lockScreens, hidden, currentId) {
+        lockScreens.filter { it.id !in hidden || it.id == currentId }.ifEmpty { lockScreens }
     }
-    val pager = rememberPagerState(initialPage = current) { lockScreens.size }
+    val current = remember(carousel, currentId) {
+        carousel.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+    }
+    val pager = rememberPagerState(initialPage = current) { carousel.size }
     val scope = rememberCoroutineScope()
-    // 1 is the lock screen filling the display, 0 is it sitting in its card.
+    val haptic = LocalHapticFeedback.current
     val zoom = remember { Animatable(if (zoomIn) 1f else 0f) }
     var cardBounds by remember { mutableStateOf<Rect?>(null) }
+    val cardAnchor = remember { CardAnchor() }
     var zooming by remember { mutableStateOf<LockScreen?>(null) }
+
+    var editing by remember { mutableStateOf(false) }
+    val draft = remember { mutableStateListOf<LockScreen>() }
+    var draftHidden by remember { mutableStateOf(emptySet<String>()) }
+    var pendingDelete by remember { mutableStateOf<LockScreen?>(null) }
+    var removingId by remember { mutableStateOf<String?>(null) }
+
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val fastSpring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val fastEffectsColor = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
-    val interactive = zoom.value == 0f && zooming == null && !pager.isScrollInProgress
+    val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val settled = zoom.value == 0f && zooming == null && !editing &&
+        pendingDelete == null && removingId == null
+    val interactive = settled && !pager.isScrollInProgress
 
     LaunchedEffect(lockScreens.isEmpty()) {
         if (lockScreens.isEmpty()) zoom.snapTo(0f)
@@ -158,6 +230,7 @@ fun SwitcherScreen(
 
     fun zoomOut(lockScreen: LockScreen, then: (LockScreen) -> Unit) {
         if (!interactive) return
+        cardAnchor.coordinates?.takeIf { it.isAttached }?.let { cardBounds = it.boundsInRoot() }
         zooming = lockScreen
         scope.launch {
             zoom.animateTo(1f, spring)
@@ -165,260 +238,293 @@ fun SwitcherScreen(
         }
     }
 
+    fun startEditing() {
+        if (!interactive || lockScreens.isEmpty()) return
+        draft.clear()
+        draft.addAll(lockScreens)
+        draftHidden = hidden.filterTo(mutableSetOf()) { it != currentId }
+        editing = true
+    }
+
+    fun finishEditing(save: Boolean) {
+        if (save) store.arrange(draft.map { it.id }, draftHidden)
+        editing = false
+    }
+
+    BackHandler(enabled = editing) { finishEditing(save = false) }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         val fullWidth = constraints.maxWidth.toFloat()
         val fullHeight = constraints.maxHeight.toFloat()
+        val peekWidth = (maxWidth * 0.64f).coerceIn(200.dp, 320.dp)
         val chrome = (1f - zoom.value).coerceIn(0f, 1f)
-        val stackedActions = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
-        val scrollContent = maxHeight < 600.dp || stackedActions
-        val previewHeight = (maxHeight * 0.6f).coerceAtLeast(180.dp)
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding()
-                .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState(), enabled = interactive) else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val previewModifier = if (scrollContent) Modifier.height(previewHeight) else Modifier.weight(1f)
-            val shown = lockScreens.getOrNull(pager.currentPage)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp).alpha(chrome),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.gallery_title), style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurface)
-                Text(stringResource(R.string.gallery_saved_summary), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (shown != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AnimatedContent(
-                                targetState = stringResource(wallpaperLabel(shown.wallpaper)),
-                                transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-                                label = "kind",
-                            ) { label ->
-                                Text(label, style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary)
+        val shown = carousel.getOrNull(pager.currentPage)
+
+        Column(Modifier.fillMaxSize()) {
+            SwitcherTopBar(
+                editing = editing,
+                canEdit = lockScreens.isNotEmpty(),
+                canApply = shown != null,
+                modifier = Modifier.alpha(chrome),
+                onExit = { if (settled) onExit() },
+                onEdit = ::startEditing,
+                onApply = { shown?.let { zoomOut(it, onApply) } },
+                onCancel = { finishEditing(save = false) },
+                onDone = { finishEditing(save = true) },
+            )
+            AnimatedContent(
+                targetState = editing,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val enterScale = if (targetState) 1.08f else 0.9f
+                    val exitScale = if (targetState) 0.9f else 1.08f
+                    (fadeIn(effects) + scaleIn(spring, initialScale = enterScale)) togetherWith
+                        (fadeOut(fastEffects) + scaleOut(spring, targetScale = exitScale)) using
+                        SizeTransform(clip = false)
+                },
+                label = "switcher_mode",
+            ) { edit ->
+                if (edit) {
+                    EditGrid(
+                        draft = draft,
+                        hidden = draftHidden,
+                        currentId = currentId,
+                        aspect = aspect,
+                        onToggleHidden = { lockScreen ->
+                            draftHidden = if (lockScreen.id in draftHidden) {
+                                draftHidden - lockScreen.id
+                            } else {
+                                draftHidden + lockScreen.id
                             }
-                            AnimatedVisibility(
-                                visible = shown.id == store.currentId,
-                                enter = fadeIn(effects) + scaleIn(fastSpring, initialScale = 0.85f),
-                                exit = fadeOut(effects) + scaleOut(fastSpring, targetScale = 0.85f),
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                        },
+                        onDelete = { pendingDelete = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CarouselTitle(
+                        shown = shown,
+                        isApplied = shown != null && shown.id == currentId,
+                        modifier = Modifier.alpha(chrome),
+                    )
+                    if (carousel.isEmpty()) {
+                        EmptySwitcher(Modifier.weight(1f).fillMaxWidth())
+                    } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val density = LocalDensity.current
+                        val cardWidth = minOf(maxWidth * 0.64f,
+                            (maxHeight - CardFrame * 2 - 16.dp) * aspect).coerceAtLeast(64.dp)
+                        val cardHeight = cardWidth / aspect
+                        val pageWidth = cardWidth + CardFrame * 2
+                        val sidePadding = ((maxWidth - pageWidth) / 2).coerceAtLeast(0.dp)
+                        val deleteThreshold = with(density) { minOf(120.dp, cardHeight * 0.3f).toPx() }
+                        HorizontalPager(
+                            state = pager,
+                            key = { carousel[it].id },
+                            contentPadding = PaddingValues(horizontal = sidePadding),
+                            pageSize = PageSize.Fixed(pageWidth),
+                            pageSpacing = 12.dp,
+                            verticalAlignment = Alignment.CenterVertically,
+                            userScrollEnabled = settled,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            val lockScreen = carousel[page]
+                            val isCurrent = page == pager.currentPage
+                            var dragY by remember(lockScreen.id) { mutableFloatStateOf(0f) }
+                            var armed by remember(lockScreen.id) { mutableStateOf(false) }
+                            val lift = remember(lockScreen.id) { Animatable(0f) }
+                            val awaitingConfirm = pendingDelete?.id == lockScreen.id
+                            val removing = removingId == lockScreen.id
+
+                            LaunchedEffect(awaitingConfirm, removing) {
+                                if (removing) {
+                                    lift.animateTo(-fullHeight, spring)
+                                    onDelete(lockScreen)
+                                    removingId = null
+                                } else if (!awaitingConfirm && lift.value != 0f) {
+                                    dragY = 0f
+                                    armed = false
+                                    lift.animateTo(0f, spring)
+                                }
+                            }
+                            LaunchedEffect(isCurrent) {
+                                if (!isCurrent && !awaitingConfirm && lift.value != 0f) {
+                                    dragY = 0f
+                                    armed = false
+                                    lift.animateTo(0f, spring)
+                                }
+                            }
+
+                            fun pageOffset() =
+                                (pager.currentPage - page) + pager.currentPageOffsetFraction
+                            fun selection() = 1f - min(1f, abs(pageOffset()))
+                            fun reveal() = (-lift.value / deleteThreshold).coerceIn(0f, 1f)
+
+                            val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
+                            val deleteLabel = stringResource(R.string.gallery_delete)
+                            val outlineColor = MaterialTheme.colorScheme.primary
+
+                            Box(Modifier.width(pageWidth).fillMaxHeight(),
+                                contentAlignment = Alignment.Center) {
+                                if (isCurrent) {
+                                    Box(Modifier.size(cardWidth, cardHeight)) {
+                                        DeleteHint(
+                                            reveal = ::reveal,
+                                            armed = armed,
+                                            modifier = Modifier.align(Alignment.BottomCenter)
+                                                .padding(bottom = 20.dp),
+                                        )
+                                    }
+                                }
+                                Box(
+                                    Modifier
+                                        .graphicsLayer {
+                                            val offset = pageOffset()
+                                            val distance = min(1f, abs(offset))
+                                            val side = 1f - (1f - SideCardScale) * distance
+                                            val lifted = 1f - 0.06f * reveal()
+                                            scaleX = side * lifted
+                                            scaleY = side * lifted
+                                            translationX = offset.coerceIn(-1f, 1f) *
+                                                (1f - side) * size.width / 2f
+                                            translationY = lift.value
+                                            alpha = (1f + lift.value / (fullHeight * 0.55f))
+                                                .coerceIn(0f, 1f)
+                                        }
+                                        .drawBehind {
+                                            val strength = selection() * chrome
+                                            if (strength <= 0f) return@drawBehind
+                                            val stroke = OutlineWidth.toPx()
+                                            drawRoundRect(
+                                                color = outlineColor,
+                                                topLeft = Offset(stroke / 2f, stroke / 2f),
+                                                size = Size(size.width - stroke, size.height - stroke),
+                                                cornerRadius = CornerRadius((CardCorner + CardFrame).toPx()),
+                                                style = Stroke(stroke),
+                                                alpha = strength,
+                                            )
+                                        }
+                                        .padding(CardFrame),
                                 ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Check, null, Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                        Text(stringResource(R.string.gallery_active),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Box(Modifier.graphicsLayer {
+                                        alpha = if (isCurrent && zoom.value > 0f) 0f
+                                        else if (isCurrent) 1f else chrome
+                                    }) {
+                                        LockScreenCard(
+                                            wallpaper = lockScreen.wallpaper,
+                                            clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large
+                                                ?: lockScreen.clock,
+                                            dynamicClock = lockScreen.dynamicClock?.enabled == true,
+                                            extraInfo = lockScreen.extraInfo,
+                                            live = isCurrent,
+                                            fixedTime = false,
+                                            corner = CardCorner,
+                                            modifier = Modifier
+                                                .size(cardWidth, cardHeight)
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = label
+                                                    customActions = if (interactive) listOf(
+                                                        CustomAccessibilityAction(deleteLabel) {
+                                                            pendingDelete = lockScreen
+                                                            true
+                                                        }) else emptyList()
+                                                }
+                                                .onGloballyPositioned {
+                                                    if (isCurrent && dragY == 0f && lift.value == 0f) {
+                                                        cardAnchor.coordinates = it
+                                                        cardBounds = it.boundsInRoot()
+                                                    }
+                                                }
+                                                .pointerInput(lockScreen.id, isCurrent, interactive, deleteThreshold) {
+                                                    if (!interactive || !isCurrent) return@pointerInput
+                                                    fun settleBack() {
+                                                        dragY = 0f
+                                                        armed = false
+                                                        scope.launch { lift.animateTo(0f, spring) }
+                                                    }
+                                                    detectVerticalDragGestures(
+                                                        onDragEnd = {
+                                                            if (dragY <= -deleteThreshold) {
+                                                                pendingDelete = lockScreen
+                                                                scope.launch {
+                                                                    lift.animateTo(-deleteThreshold, spring)
+                                                                }
+                                                            } else settleBack()
+                                                        },
+                                                        onDragCancel = ::settleBack,
+                                                    ) { change, dy ->
+                                                        change.consume()
+                                                        dragY = (dragY + dy).coerceAtMost(0f)
+                                                        val travel = -dragY
+                                                        val shownTravel = if (travel <= deleteThreshold) travel
+                                                            else deleteThreshold + (travel - deleteThreshold) * 0.35f
+                                                        val nowArmed = travel >= deleteThreshold
+                                                        if (nowArmed != armed) {
+                                                            armed = nowArmed
+                                                            haptic.performHapticFeedback(
+                                                                HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        scope.launch { lift.snapTo(-shownTravel) }
+                                                    }
+                                                },
+                                            onClick = {
+                                                when {
+                                                    !interactive -> Unit
+                                                    !isCurrent -> scope.launch { pager.animateScrollToPage(page) }
+                                                    else -> zoomOut(lockScreen, onApply)
+                                                }
+                                            },
+                                        )
+                                        CardActions(
+                                            onCustomise = {
+                                                if (isCurrent) zoomOut(lockScreen, onCustomise)
+                                                else if (interactive) scope.launch {
+                                                    pager.animateScrollToPage(page)
+                                                }
+                                            },
+                                            onClock = {
+                                                if (isCurrent && interactive) onClock(lockScreen)
+                                                else if (interactive) scope.launch {
+                                                    pager.animateScrollToPage(page)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 16.dp)
+                                                .graphicsLayer {
+                                                    alpha = selection() * chrome * (1f - reveal())
+                                                },
+                                        )
                                     }
                                 }
                             }
                         }
-                        FilledTonalIconButton(
-                            onClick = { onDelete(shown) },
-                            enabled = interactive,
-                            shapes = IconButtonDefaults.shapes(),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                        ) {
-                            Icon(Icons.Rounded.Delete, stringResource(R.string.gallery_delete))
-                        }
                     }
+                    if (carousel.isNotEmpty()) PageDots(
+                        count = carousel.size,
+                        currentPage = pager.currentPage,
+                        modifier = Modifier.padding(vertical = 12.dp).alpha(chrome),
+                    )
                 }
             }
-            if (lockScreens.isEmpty()) {
-                val emptyModifier = if (scrollContent) Modifier.heightIn(min = previewHeight) else previewModifier
-                Column(emptyModifier.fillMaxWidth().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    Surface(
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(96.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Wallpaper, null, Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    Text(stringResource(R.string.gallery_empty_title), Modifier.padding(top = 24.dp),
-                        style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface)
-                    Text(stringResource(R.string.gallery_empty_summary), Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                HorizontalPager(
-                    state = pager,
-                    key = { lockScreens[it].id },
-                    contentPadding = PaddingValues(horizontal = 40.dp),
-                    pageSpacing = 20.dp,
-                    userScrollEnabled = zoom.value == 0f && zooming == null,
-                    modifier = previewModifier,
-                ) { page ->
-                    val lockScreen = lockScreens[page]
-                    val isCurrent = page == pager.currentPage
-                    var drag by remember(lockScreen.id) { mutableFloatStateOf(0f) }
-                    LaunchedEffect(isCurrent) { if (!isCurrent) drag = 0f }
-                    val lift by animateFloatAsState(drag, animationSpec = spring, label = "lift")
-                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val previewWidth = minOf(maxWidth, maxHeight * aspect)
-                        val revealDistance = with(LocalDensity.current) { 112.dp.toPx() }
-                        val revealThreshold = with(LocalDensity.current) { 40.dp.toPx() }
-                        val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
-                        val deleteLabel = stringResource(R.string.gallery_delete)
-                        val deleteReveal = (-lift / revealDistance).coerceIn(0f, 1f)
-                        if (deleteReveal > 0.01f) {
-                            FilledIconButton(
-                                onClick = { onDelete(lockScreen) },
-                                enabled = interactive,
-                                shapes = IconButtonDefaults.shapes(),
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                ),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 24.dp)
-                                    .size(56.dp)
-                                    .graphicsLayer {
-                                        val s = 0.6f + 0.4f * deleteReveal
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = deleteReveal
-                                    },
-                            ) {
-                                Icon(Icons.Rounded.Delete, deleteLabel, modifier = Modifier.size(26.dp))
-                            }
-                        }
-                        val pageOffset =
-                            abs(pager.currentPage - page + pager.currentPageOffsetFraction)
-                        LockScreenCard(
-                            wallpaper = lockScreen.wallpaper,
-                            clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large ?: lockScreen.clock,
-                            dynamicClock = lockScreen.dynamicClock?.enabled == true,
-                            extraInfo = lockScreen.extraInfo,
-                            live = isCurrent,
-                            fixedTime = false,
-                            corner = 36.dp,
-                            modifier = Modifier
-                                .width(previewWidth)
-                                .aspectRatio(aspect)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = label
-                                    customActions = if (interactive) listOf(CustomAccessibilityAction(deleteLabel) {
-                                        onDelete(lockScreen)
-                                        true
-                                    }) else emptyList()
-                                }
-                                .onGloballyPositioned {
-                                    if (isCurrent && drag == 0f) cardBounds = it.boundsInRoot()
-                                }
-                                .graphicsLayer {
-                                    // Shrinks toward its top edge so the pager doesn't clip it.
-                                    transformOrigin = TransformOrigin(0.5f, 0f)
-                                    val scale =
-                                        (1f - 0.08f * min(1f, pageOffset)) * (1f + lift / (revealDistance * 6f))
-                                    scaleX = scale
-                                    scaleY = scale
-                                    // The zooming copy stands in for the current card.
-                                    alpha = if (isCurrent && zoom.value > 0f) 0f
-                                    else if (isCurrent) 1f else chrome
-                                }
-                                .pointerInput(lockScreen.id, interactive, isCurrent) {
-                                    if (!interactive || !isCurrent) return@pointerInput
-                                    // Swipe a lock screen up to reveal delete, as on iOS.
-                                    detectVerticalDragGestures(
-                                        onDragEnd = { drag = if (drag < -revealThreshold) -revealDistance else 0f },
-                                        onDragCancel = { drag = 0f },
-                                    ) { _, dy -> drag = (drag + dy).coerceIn(-revealDistance * 1.15f, 0f) }
-                                },
-                            onClick = if (interactive) {{
-                                when {
-                                    !isCurrent -> scope.launch { pager.animateScrollToPage(page) }
-                                    drag < 0 -> drag = 0f
-                                    else -> zoomOut(lockScreen, onApply)
-                                }
-                            }} else null,
-                        )
-                    }
-                }
-            }
-            if (lockScreens.isNotEmpty()) {
-                Row(Modifier.padding(vertical = 14.dp).alpha(chrome),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    val first = (pager.currentPage - 3).coerceIn(0, (lockScreens.size - 7).coerceAtLeast(0))
-                    repeat(minOf(lockScreens.size, 7)) { index ->
-                        val selected = first + index == pager.currentPage
-                        val width by animateFloatAsState(if (selected) 24f else 6f,
-                            animationSpec = spring, label = "page_indicator")
-                        val dotColor by animateColorAsState(
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            animationSpec = fastEffectsColor,
-                            label = "page_indicator_color",
-                        )
-                        Box(Modifier.width(width.dp).height(6.dp).clip(CircleShape).background(dotColor))
-                    }
-                    Text(stringResource(R.string.gallery_page_position, pager.currentPage + 1, lockScreens.size),
-                        Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (shown == null) {
-                ExpressiveFloatingToolbar(
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp).alpha(chrome),
-                ) {
-                    ExpressiveButton(stringResource(R.string.gallery_add_wallpaper), onClick = onAdd,
-                        enabled = interactive, icon = Icons.Rounded.Add)
-                }
-            } else if (stackedActions) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).alpha(chrome),
-                ) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExpressiveButton(stringResource(R.string.gallery_customise),
-                            onClick = { zoomOut(shown, onCustomise) },
-                            enabled = interactive, modifier = Modifier.fillMaxWidth(), icon = Icons.Rounded.Edit)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            ExpressiveIconButton(Icons.Rounded.Schedule, stringResource(R.string.gallery_clock),
-                                enabled = interactive, onClick = { onClock(shown) })
-                            ExpressiveIconButton(Icons.Rounded.Add, stringResource(R.string.gallery_add_wallpaper),
-                                enabled = interactive, primary = true, onClick = onAdd)
-                        }
-                    }
-                }
-            } else {
-                ExpressiveFloatingToolbar(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).alpha(chrome),
-                ) {
-                    ExpressiveIconButton(Icons.Rounded.Schedule, stringResource(R.string.gallery_clock),
-                        enabled = interactive, onClick = { onClock(shown) })
-                    ExpressiveButton(stringResource(R.string.gallery_customise),
-                        onClick = { zoomOut(shown, onCustomise) },
-                        enabled = interactive, icon = Icons.Rounded.Edit)
-                    ExpressiveIconButton(Icons.Rounded.Add, stringResource(R.string.gallery_add_wallpaper),
-                        enabled = interactive, primary = true, onClick = onAdd)
-                }
+            AnimatedVisibility(
+                visible = !editing,
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), clip = false) +
+                    slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
+                    fadeIn(effects),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec(), clip = false) +
+                    slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } +
+                    fadeOut(fastEffects),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                NewLockScreenPeek(
+                    width = peekWidth,
+                    onAdd = { if (settled) onAdd() },
+                    modifier = Modifier.alpha(chrome),
+                )
             }
         }
 
-        // The lock screen on its way between the display and its card.
-        // Until the card has been laid out, the lock screen simply fills the display.
         val card = cardBounds ?: Rect(0f, 0f, fullWidth, fullHeight)
-        val moving = zooming ?: lockScreens.getOrNull(pager.currentPage)
+        val moving = zooming ?: carousel.getOrNull(pager.currentPage)
         if (moving != null && zoom.value > 0f) {
             val t = zoom.value.coerceIn(0f, 1f)
             val left = card.left * (1 - t)
@@ -433,11 +539,718 @@ fun SwitcherScreen(
                 extraInfo = moving.extraInfo,
                 live = true,
                 fixedTime = false,
-                corner = 36.dp * (1 - t).coerceIn(0f, 1f),
+                corner = CardCorner * (1 - t).coerceIn(0f, 1f),
                 modifier = Modifier
                     .offset { IntOffset(left.toInt(), top.toInt()) }
                     .size(with(density) { width.toDp() }, with(density) { height.toDp() }),
             )
         }
     }
+
+    pendingDelete?.let { target ->
+        DeleteConfirmation(
+            lockScreen = target,
+            aspect = aspect,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (editing) {
+                    draft.removeAll { it.id == target.id }
+                    draftHidden = draftHidden - target.id
+                    val stillCurrent = currentId?.takeUnless { it == target.id }
+                    if (draft.none { it.id !in draftHidden || it.id == stillCurrent }) {
+                        draftHidden = emptySet()
+                    }
+                    onDelete(target)
+                } else {
+                    removingId = target.id
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SwitcherTopBar(
+    editing: Boolean,
+    canEdit: Boolean,
+    canApply: Boolean,
+    modifier: Modifier,
+    onExit: () -> Unit,
+    onEdit: () -> Unit,
+    onApply: () -> Unit,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    Row(
+        modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedContent(
+            targetState = editing,
+            transitionSpec = {
+                (fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f)) togetherWith
+                    (fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f))
+            },
+            label = "top_bar_start",
+        ) { edit ->
+            if (edit) PillButton(stringResource(R.string.gallery_cancel), onCancel, primary = false)
+            else PillButton(stringResource(R.string.gallery_exit), onExit, primary = false)
+        }
+        Spacer(Modifier.weight(1f))
+        AnimatedVisibility(
+            visible = !editing && canEdit,
+            enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
+            exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
+        ) {
+            PillButton(stringResource(R.string.gallery_edit), onEdit, primary = false,
+                icon = Icons.Rounded.Edit, modifier = Modifier.padding(end = 8.dp))
+        }
+        AnimatedContent(
+            targetState = editing,
+            transitionSpec = {
+                (fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f)) togetherWith
+                    (fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f))
+            },
+            label = "top_bar_end",
+        ) { edit ->
+            when {
+                edit -> PillButton(stringResource(R.string.gallery_done), onDone, primary = true,
+                    icon = Icons.Rounded.Check)
+                canApply -> PillButton(stringResource(R.string.gallery_apply), onApply, primary = true)
+                else -> Spacer(Modifier.height(40.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(
+    label: String,
+    onClick: () -> Unit,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val padding = PaddingValues(start = if (icon != null) 14.dp else 20.dp, end = 20.dp,
+        top = 8.dp, bottom = 8.dp)
+    val content: @Composable RowScope.() -> Unit = {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+    if (primary) {
+        Button(onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.heightIn(min = 40.dp),
+            contentPadding = padding, content = content)
+    } else {
+        FilledTonalButton(onClick, shapes = ButtonDefaults.shapes(),
+            modifier = modifier.heightIn(min = 40.dp), contentPadding = padding, content = content)
+    }
+}
+
+@Composable
+private fun CarouselTitle(shown: LockScreen?, isApplied: Boolean, modifier: Modifier) {
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val scale = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    Column(
+        modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AnimatedContent(
+            targetState = shown?.let { wallpaperLabel(it.wallpaper) },
+            transitionSpec = {
+                (fadeIn(effects) + slideInVertically(spatial) { it / 2 }) togetherWith
+                    (fadeOut(effects) + slideOutVertically(spatial) { -it / 2 }) using
+                    SizeTransform(clip = false)
+            },
+            label = "carousel_title",
+        ) { title ->
+            Text(
+                title?.let { stringResource(it) } ?: stringResource(R.string.gallery_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+        Box(Modifier.height(32.dp).padding(top = 6.dp), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = isApplied,
+                transitionSpec = {
+                    (fadeIn(effects) + scaleIn(scale, initialScale = 0.85f)) togetherWith
+                        (fadeOut(effects) + scaleOut(scale, targetScale = 0.85f))
+                },
+                label = "carousel_status",
+            ) { applied ->
+                if (applied) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.Check, null, Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text(stringResource(R.string.gallery_active),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                    }
+                } else if (shown != null) {
+                    Text(stringResource(R.string.gallery_swipe_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardActions(onCustomise: () -> Unit, onClock: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledTonalButton(
+            onClick = onCustomise,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(start = 14.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
+        ) {
+            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.gallery_customise),
+                style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+        FilledTonalIconButton(
+            onClick = onClock,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(Icons.Rounded.Schedule, stringResource(R.string.gallery_clock), Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun DeleteHint(reveal: () -> Float, armed: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
+    val container by animateColorAsState(if (armed) colors.error else colors.errorContainer,
+        colorSpec, label = "delete_hint_container")
+    val content by animateColorAsState(if (armed) colors.onError else colors.onErrorContainer,
+        colorSpec, label = "delete_hint_content")
+    val pop by animateFloatAsState(if (armed) 1.15f else 1f,
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "delete_hint_pop")
+    Box(
+        modifier
+            .size(56.dp)
+            .graphicsLayer {
+                val r = reveal()
+                alpha = r
+                val s = (0.6f + 0.4f * r) * pop
+                scaleX = s
+                scaleY = s
+            }
+            .background(container, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Delete, null, Modifier.size(26.dp), tint = content)
+    }
+}
+
+@Composable
+private fun PageDots(count: Int, currentPage: Int, modifier: Modifier) {
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val first = (currentPage - 3).coerceIn(0, (count - 7).coerceAtLeast(0))
+        repeat(minOf(count, 7)) { index ->
+            val selected = first + index == currentPage
+            val width by animateFloatAsState(if (selected) 24f else 6f,
+                animationSpec = spring, label = "page_indicator")
+            val dotColor by animateColorAsState(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+                animationSpec = colorSpec,
+                label = "page_indicator_color",
+            )
+            Box(Modifier.width(width.dp).height(6.dp).clip(CircleShape).background(dotColor))
+        }
+        Text(stringResource(R.string.gallery_page_position, currentPage + 1, count),
+            Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun NewLockScreenPeek(width: androidx.compose.ui.unit.Dp, onAdd: () -> Unit,
+        modifier: Modifier) {
+    val density = LocalDensity.current
+    val threshold = with(density) { 56.dp.toPx() }
+    val overflow = 96.dp
+    val overflowPx = with(density) { overflow.roundToPx() }
+    val currentOnAdd by rememberUpdatedState(onAdd)
+    var pull by remember { mutableFloatStateOf(0f) }
+    val shownPull by animateFloatAsState(pull,
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "peek_pull")
+    Surface(
+        onClick = onAdd,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, (placeable.height - overflowPx).coerceAtLeast(0)) {
+                    placeable.place(0, 0)
+                }
+            }
+            .graphicsLayer { translationY = shownPull }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (pull <= -threshold) currentOnAdd()
+                        pull = 0f
+                    },
+                    onDragCancel = { pull = 0f },
+                ) { change, dy ->
+                    change.consume()
+                    pull = (pull + dy).coerceIn(-threshold * 1.4f, 0f)
+                }
+            }
+            .width(width),
+    ) {
+        Column(
+            Modifier.padding(top = 10.dp)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues()
+                    .calculateBottomPadding() + 16.dp + overflow),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.width(32.dp).height(4.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.gallery_new_lock_screen),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptySwitcher(modifier: Modifier) {
+    Column(modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(96.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Wallpaper, null, Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Text(stringResource(R.string.gallery_empty_title), Modifier.padding(top = 24.dp),
+            style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.gallery_empty_summary), Modifier.padding(top = 12.dp),
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun EditGrid(
+    draft: SnapshotStateList<LockScreen>,
+    hidden: Set<String>,
+    currentId: String?,
+    aspect: Float,
+    onToggleHidden: (LockScreen) -> Unit,
+    onDelete: (LockScreen) -> Unit,
+    modifier: Modifier,
+) {
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOrigin by remember { mutableStateOf(Offset.Zero) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var moving by remember { mutableStateOf(false) }
+    var grip by remember { mutableStateOf(Offset.Zero) }
+    var settlingId by remember { mutableStateOf<String?>(null) }
+    val settle = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Offset>()
+    var autoScroll by remember { mutableFloatStateOf(0f) }
+    val edgeZone = with(LocalDensity.current) { 72.dp.toPx() }
+    val maxScrollSpeed = with(LocalDensity.current) { 16.dp.toPx() }
+    val gridLayout = remember { CardAnchor() }
+    val itemLayouts = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(560, easing = LinearEasing)) }
+    val visibleCount = draft.count { it.id !in hidden || it.id == currentId }
+
+    fun startDrag(start: Offset) {
+        val coordinates = gridLayout.coordinates?.takeIf { it.isAttached } ?: return
+        val point = coordinates.localToRoot(start)
+        val (id, layout) = itemLayouts.entries.firstOrNull { (_, layout) ->
+            layout.isAttached && layout.boundsInRoot().contains(point)
+        } ?: return
+        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return
+        draggingId = id
+        dragOrigin = Offset(item.offset.x.toFloat(), item.offset.y.toFloat())
+        dragDelta = Offset.Zero
+        grip = layout.localPositionOf(coordinates, start)
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    fun LazyGridItemInfo.contains(point: Offset) =
+        point.x >= offset.x && point.x <= offset.x + size.width &&
+            point.y >= offset.y && point.y <= offset.y + size.height
+
+    fun draggedOffset(): Offset {
+        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == draggingId }
+            ?: return Offset.Zero
+        return dragOrigin + dragDelta - Offset(item.offset.x.toFloat(), item.offset.y.toFloat())
+    }
+
+    fun move(from: Int, to: Int) {
+        if (from == to || from !in draft.indices || to !in draft.indices) return
+        draft.add(to, draft.removeAt(from))
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    fun endDrag() {
+        val id = draggingId
+        val released = draggedOffset()
+        draggingId = null
+        dragDelta = Offset.Zero
+        autoScroll = 0f
+        if (id == null) return
+        settlingId = id
+        scope.launch {
+            try {
+                settle.snapTo(released)
+                settle.animateTo(Offset.Zero, settleSpec)
+            } finally {
+                if (settlingId == id) settlingId = null
+            }
+        }
+    }
+
+    /** Scrolls near the edges, and swaps the held card into the slot under its centre. */
+    fun followDrag() {
+        val id = draggingId ?: return
+        if (moving) return
+        val info = grid.layoutInfo
+        val items = info.visibleItemsInfo
+        val item = items.firstOrNull { it.key == id } ?: return
+        val finger = dragOrigin.y + grip.y + dragDelta.y
+        val top = info.viewportStartOffset + edgeZone
+        val bottom = info.viewportEndOffset - edgeZone
+        autoScroll = when {
+            finger < top -> -maxScrollSpeed * ((top - finger) / edgeZone).coerceIn(0f, 1f)
+            finger > bottom -> maxScrollSpeed * ((finger - bottom) / edgeZone).coerceIn(0f, 1f)
+            else -> 0f
+        }
+        val center = dragOrigin + dragDelta + Offset(item.size.width / 2f, item.size.height / 2f)
+        val target = items.firstOrNull { it.key != id && it.contains(center) } ?: return
+        val from = draft.indexOfFirst { it.id == id }
+        val to = draft.indexOfFirst { it.id == target.key }
+        val first = grid.firstVisibleItemIndex
+        if (from == first || to == first) {
+            moving = true
+            scope.launch {
+                try {
+                    grid.scrollToItem(first, grid.firstVisibleItemScrollOffset)
+                    move(from, to)
+                } finally {
+                    moving = false
+                }
+            }
+        } else {
+            move(from, to)
+        }
+    }
+
+    LaunchedEffect(draggingId) {
+        if (draggingId == null) return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val speed = autoScroll
+            if (speed != 0f && !moving) {
+                grid.scrollBy(speed)
+                followDrag()
+            }
+        }
+    }
+
+    Column(modifier) {
+        Text(stringResource(R.string.gallery_edit_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp))
+        Text(stringResource(R.string.gallery_edit_summary),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(104.dp),
+            state = grid,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .onGloballyPositioned { gridLayout.coordinates = it }
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = ::startDrag,
+                        onDragEnd = ::endDrag,
+                        onDragCancel = ::endDrag,
+                    ) { change, amount ->
+                        if (draggingId == null) return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        dragDelta += amount
+                        followDrag()
+                    }
+                },
+        ) {
+            itemsIndexed(draft, key = { _, lockScreen -> lockScreen.id }) { index, lockScreen ->
+                val dragging = lockScreen.id == draggingId
+                val isHidden = lockScreen.id in hidden && lockScreen.id != currentId
+                val isCurrent = lockScreen.id == currentId
+                DisposableEffect(lockScreen.id) {
+                    onDispose { itemLayouts.remove(lockScreen.id) }
+                }
+                val tracked = Modifier.onGloballyPositioned { itemLayouts[lockScreen.id] = it }
+                val settling = lockScreen.id == settlingId
+                val placement = tracked.then(
+                    if (dragging || settling) {
+                        Modifier.zIndex(1f).graphicsLayer {
+                            val offset = if (dragging) draggedOffset() else settle.value
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
+                    } else {
+                        Modifier.animateItem()
+                    }
+                )
+                EditCard(
+                    lockScreen = lockScreen,
+                    aspect = aspect,
+                    isHidden = isHidden,
+                    isCurrent = isCurrent,
+                    canToggle = isHidden || (!isCurrent && visibleCount > 1),
+                    dragging = dragging,
+                    appear = {
+                        val step = 0.07f
+                        val slot = min(index, 8)
+                        val local = (appear.value * (1f + step * 8) - step * slot)
+                            .coerceIn(0f, 1f)
+                        FastOutSlowInEasing.transform(local)
+                    },
+                    onToggleHidden = { onToggleHidden(lockScreen) },
+                    onDelete = { onDelete(lockScreen) },
+                    onMoveEarlier = if (index > 0) {{ move(index, index - 1) }} else null,
+                    onMoveLater = if (index < draft.lastIndex) {{ move(index, index + 1) }} else null,
+                    modifier = placement,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditCard(
+    lockScreen: LockScreen,
+    aspect: Float,
+    isHidden: Boolean,
+    isCurrent: Boolean,
+    canToggle: Boolean,
+    dragging: Boolean,
+    appear: () -> Float,
+    onToggleHidden: () -> Unit,
+    onDelete: () -> Unit,
+    onMoveEarlier: (() -> Unit)?,
+    onMoveLater: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    val label = stringResource(wallpaperLabel(lockScreen.wallpaper))
+    val hiddenLabel = stringResource(R.string.gallery_hidden)
+    val deleteLabel = stringResource(R.string.gallery_delete)
+    val earlierLabel = stringResource(R.string.gallery_move_earlier)
+    val laterLabel = stringResource(R.string.gallery_move_later)
+    val cardAlpha by animateFloatAsState(if (isHidden) 0.4f else 1f,
+        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "edit_card_alpha")
+    val lift by animateFloatAsState(if (dragging) 1f else 0f,
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "edit_card_lift")
+    val cardShape = RoundedCornerShape(20.dp)
+    Column(
+        modifier
+            .graphicsLayer {
+                val a = appear()
+                val s = 0.86f + 0.14f * a + 0.06f * lift
+                scaleX = s
+                scaleY = s
+                alpha = a
+            }
+            .semantics {
+                customActions = listOfNotNull(
+                    onMoveEarlier?.let { CustomAccessibilityAction(earlierLabel) { it(); true } },
+                    onMoveLater?.let { CustomAccessibilityAction(laterLabel) { it(); true } },
+                    CustomAccessibilityAction(deleteLabel) { onDelete(); true },
+                )
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box {
+            LockScreenCard(
+                wallpaper = lockScreen.wallpaper,
+                clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large ?: lockScreen.clock,
+                dynamicClock = lockScreen.dynamicClock?.enabled == true,
+                extraInfo = lockScreen.extraInfo,
+                live = false,
+                fixedTime = false,
+                corner = 20.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspect)
+                    .graphicsLayer {
+                        shadowElevation = 12.dp.toPx() * lift
+                        shape = cardShape
+                        alpha = cardAlpha
+                    }
+                    .semantics { contentDescription = if (isHidden) "$label, $hiddenLabel" else label },
+            )
+            if (isCurrent) SelectionBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
+            FilledIconButton(
+                onClick = onDelete,
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(32.dp)
+                    .graphicsLayer {
+                        val a = appear()
+                        scaleX = a
+                        scaleY = a
+                    },
+            ) {
+                Icon(Icons.Rounded.Delete, deleteLabel, Modifier.size(18.dp))
+            }
+            FilledIconToggleButton(
+                checked = !isHidden,
+                onCheckedChange = { onToggleHidden() },
+                enabled = canToggle,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(8.dp)
+                    .size(36.dp)
+                    .graphicsLayer {
+                        val a = appear()
+                        scaleX = a
+                        scaleY = a
+                    },
+            ) {
+                Icon(
+                    if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    stringResource(if (isHidden) R.string.gallery_show_in_carousel
+                        else R.string.gallery_hide_from_carousel),
+                    Modifier.size(18.dp),
+                )
+            }
+        }
+        Text(
+            if (isHidden) hiddenLabel else label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isHidden) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DeleteConfirmation(
+    lockScreen: LockScreen,
+    aspect: Float,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        icon = { Icon(Icons.Rounded.Delete, null) },
+        title = {
+            Text(stringResource(R.string.gallery_delete_confirm_title),
+                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LockScreenCard(
+                    wallpaper = lockScreen.wallpaper,
+                    clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large ?: lockScreen.clock,
+                    dynamicClock = lockScreen.dynamicClock?.enabled == true,
+                    extraInfo = lockScreen.extraInfo,
+                    fixedTime = false,
+                    corner = 14.dp,
+                    modifier = Modifier.width(88.dp).aspectRatio(aspect),
+                )
+                Text(stringResource(R.string.gallery_delete_confirm_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(stringResource(R.string.gallery_delete_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.gallery_cancel))
+            }
+        },
+    )
 }

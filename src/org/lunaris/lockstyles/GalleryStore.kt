@@ -115,13 +115,33 @@ class GalleryStore private constructor(private val context: Context) {
 
     @Synchronized
     fun delete(id: String) {
-        write(lockScreens.filter { it.id != id }, currentId?.takeUnless { it == id })
+        val remaining = lockScreens.filter { it.id != id }
+        val current = currentId?.takeUnless { it == id }
+        var hidden = hiddenIds - id
+        if (remaining.none { it.id !in hidden || it.id == current }) hidden = emptySet()
+        write(remaining, current, hidden = hidden)
     }
 
-    private fun write(list: List<LockScreen>, current: String?) {
-        prefs.edit().putString(KEY_LOCK_SCREENS,
+    val hiddenIds: Set<String>
+        get() = prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet()
+
+    @Synchronized
+    fun arrange(order: List<String>, hidden: Set<String>) {
+        val list = lockScreens
+        val byId = list.associateBy { it.id }
+        val arranged = order.distinct().mapNotNull(byId::get)
+        val rest = list.filter { it.id !in order }
+        val current = currentId
+        write(arranged + rest, current,
+            hidden = hidden.filterTo(mutableSetOf()) { it in byId && it != current })
+    }
+
+    private fun write(list: List<LockScreen>, current: String?, hidden: Set<String>? = null) {
+        val editor = prefs.edit().putString(KEY_LOCK_SCREENS,
             JSONArray().also { a -> list.forEach { a.put(it.toJson()) } }.toString())
-            .putString(KEY_CURRENT, current).apply()
+            .putString(KEY_CURRENT, current)
+        if (hidden != null) editor.putStringSet(KEY_HIDDEN, hidden)
+        editor.apply()
     }
 
     fun newId(): String = UUID.randomUUID().toString()
@@ -241,6 +261,7 @@ class GalleryStore private constructor(private val context: Context) {
     companion object {
         private const val KEY_LOCK_SCREENS = "lock_screens"
         private const val KEY_CURRENT = "current"
+        private const val KEY_HIDDEN = "hidden_lock_screens"
         private const val KEY_PACKS = "packs"
         private const val KEY_LIVE_LOCK = "live_lock"
         private const val KEY_LIVE_HOME = "live_home"
