@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -38,6 +39,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.ui.AdjustableSlider
 import org.lunaris.lockstyles.ui.ExpressiveButton
 import org.lunaris.lockstyles.ui.cardContainer
@@ -205,6 +208,7 @@ fun ModernSettingSwitch(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ModernSettingSlider(
     title: String,
@@ -216,6 +220,8 @@ fun ModernSettingSlider(
     valueLabel: (Int) -> String = { it.toString() },
     enabled: Boolean = true,
     increment: Float = 1f,
+    /** Shows a Reset button beside the value when set; pass null to hide it. */
+    onReset: (() -> Unit)? = null,
 ) {
     val haptic = rememberHapticFeedback()
     val scope = rememberCoroutineScope()
@@ -245,6 +251,16 @@ fun ModernSettingSlider(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
+            }
+            if (onReset != null) {
+                TextButton(
+                    onClick = onReset,
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    Text(stringResource(R.string.gallery_clock_reset))
+                }
             }
         }
 

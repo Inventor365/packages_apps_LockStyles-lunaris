@@ -358,6 +358,7 @@ fun sliderRow(
     step: Int = 1,
     unit: String = "",
     enabled: Boolean = true,
+    resettable: Boolean = false,
 ): @Composable (RowShape) -> Unit = { rowShape ->
     var value by setting.state()
     val isDraft = LocalExtraInfoSettings.current != null && ExtraInfoSettings.contains(setting)
@@ -388,6 +389,14 @@ fun sliderRow(
                 increment = step.toFloat(),
                 valueLabel = { "$it$unit" },
                 enabled = enabled,
+                onReset = if (resettable && shown != setting.default) {
+                    {
+                        if (enabled) {
+                            shown = setting.default
+                            value = setting.default
+                        }
+                    }
+                } else null,
             )
             if (!summary.isNullOrEmpty()) {
                 Text(
