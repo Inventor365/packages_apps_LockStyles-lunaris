@@ -63,6 +63,8 @@ object GalleryRenderer {
                     max(1, photos.size))), GalleryWallpaper.FILTER_NATURAL, w, h)
                 false
             }
+            Kind.WEB -> photo(context, canvas, WebShuffle.current(context),
+                GalleryWallpaper.FILTER_NATURAL, w, h).let { false }
             Kind.ASTRONOMY ->
                 GalleryPlanets.draw(context, canvas, wallpaper.variant, w, h, timeMs).let { false }
             Kind.WEATHER -> GalleryWeather.draw(canvas, weather, w, h, timeMs)

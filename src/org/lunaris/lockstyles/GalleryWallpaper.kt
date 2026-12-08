@@ -20,6 +20,7 @@ data class GalleryWallpaper(
     val depth: Boolean = false,
     /** A [GalleryEffect] ordinal, for photos. */
     val effect: Int = 0,
+    val interval: Int = DEFAULT_INTERVAL,
 ) {
     enum class Kind(val live: Boolean) {
         COLOUR(false),
@@ -35,9 +36,16 @@ data class GalleryWallpaper(
         SHUFFLE(true),
         /** Bundled images: [GalleryRenderer.PAPERS]. */
         PAPER(false),
+        WEB(true),
     }
 
-    enum class Shuffle { ON_TAP, ON_LOCK, HOURLY, DAILY }
+    enum class Shuffle { ON_TAP, ON_LOCK, TIMER, DAILY }
+
+    val shuffles: Boolean
+        get() = kind == Kind.SHUFFLE || kind == Kind.WEB
+
+    val intervalMs: Long
+        get() = interval.coerceAtLeast(1) * 60_000L
 
     /** Moves from frame to frame, rather than changing now and then. */
     val isAnimated: Boolean
@@ -53,6 +61,7 @@ data class GalleryWallpaper(
             .put("shuffle", shuffle.name)
             .put("depth", depth)
             .put("effect", effect)
+            .apply { if (shuffles) put("interval", interval) }
 
     companion object {
         const val ASTRO_EARTH = 0
@@ -79,20 +88,26 @@ data class GalleryWallpaper(
         const val EMOJI_RINGS = 3
         const val EMOJI_SPIRAL = 4
 
+        const val DEFAULT_INTERVAL = 60
+        val INTERVALS = listOf(5, 15, 30, 60, 180, 360)
+
         fun fromJson(json: JSONObject): GalleryWallpaper {
             val colors = json.optJSONArray("colors") ?: JSONArray()
             val photos = json.optJSONArray("photos") ?: JSONArray()
+            val hourly = json.optString("shuffle") == "HOURLY"
             return GalleryWallpaper(
                 kind = Kind.valueOf(json.getString("kind")),
                 variant = json.optInt("variant"),
                 colors = List(colors.length()) { colors.getInt(it) },
                 photos = List(photos.length()) { photos.getString(it) },
                 emojis = json.optString("emojis"),
-                shuffle =
+                shuffle = if (hourly) Shuffle.TIMER else
                     runCatching { Shuffle.valueOf(json.optString("shuffle")) }
                         .getOrDefault(Shuffle.ON_LOCK),
                 depth = json.optBoolean("depth"),
                 effect = json.optInt("effect"),
+                interval = if (hourly) 60 else
+                    json.optInt("interval", DEFAULT_INTERVAL).coerceIn(1, 24 * 60),
             )
         }
     }

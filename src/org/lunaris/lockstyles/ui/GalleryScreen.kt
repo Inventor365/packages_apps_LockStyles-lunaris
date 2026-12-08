@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FilterVintage
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.material3.Icon
@@ -145,6 +146,12 @@ fun GalleryScreen(
                             SourceButton(stringResource(R.string.gallery_photo_shuffle), null,
                                 Icons.Rounded.Shuffle,
                                 onPickShuffle)
+                        }
+                    }
+                    item {
+                        SourceButton(stringResource(R.string.gallery_web_shuffle), null,
+                            Icons.Rounded.Public) {
+                            onPick(GalleryWallpaper(Kind.WEB))
                         }
                     }
                     item {

@@ -60,6 +60,7 @@
     <string name="gallery_photo">Photo</string>
     <string name="gallery_photo_shuffle">Photo Shuffle</string>
     <string name="gallery_photo_shuffle_summary">A dynamic set of photos that shuffle as you use your phone throughout the day.</string>
+    <string name="gallery_web_shuffle">Web Shuffle</string>
     <string name="gallery_featured">Featured</string>
     <string name="gallery_allow_photos">Allow photo access</string>
     <string name="gallery_choose_photos">Choose photos</string>
@@ -129,7 +130,10 @@
     <string name="gallery_depth_summary">Brings the subject of the photo in front of the clock</string>
     <string name="gallery_shuffle_tap">On tap</string>
     <string name="gallery_shuffle_lock">On lock</string>
-    <string name="gallery_shuffle_hourly">Hourly</string>
+    <string name="gallery_shuffle_timer">Timer</string>
+    <string name="gallery_shuffle_interval">Change every</string>
+    <string name="gallery_shuffle_minutes">%1$d min</string>
+    <string name="gallery_shuffle_hours">%1$d hr</string>
     <string name="gallery_shuffle_daily">Daily</string>
     <string name="gallery_colour_vibrant">Vibrant</string>
     <string name="gallery_colour_tone">Tone</string>

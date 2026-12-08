@@ -86,6 +86,7 @@ import org.lunaris.lockstyles.GalleryRenderer
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWeather
 import org.lunaris.lockstyles.StockClock
+import org.lunaris.lockstyles.WebShuffle
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
 import org.lunaris.lockstyles.settings.ExtraInfoSettingsProvider
 import org.lunaris.lockstyles.settings.ui.components.squishable
@@ -110,6 +111,10 @@ fun WallpaperImage(
     modifier: Modifier = Modifier,
     weather: GalleryWeather.Snapshot? = null,
 ) {
+    val drawn = if (wallpaper.kind == GalleryWallpaper.Kind.WEB) {
+        wallpaper.copy(kind = GalleryWallpaper.Kind.PHOTO, variant = 0,
+            photos = listOfNotNull(rememberWebPhoto()))
+    } else wallpaper
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val context = LocalContext.current
@@ -118,10 +123,10 @@ fun WallpaperImage(
         // The last one stays up until the next is drawn, so switching crossfades rather than
         // flashing empty, e.g. while scrolling through variants.
         var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(wallpaper, w, h, weather) {
+        LaunchedEffect(drawn, w, h, weather) {
             bitmap = withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-                    GalleryRenderer.draw(context, android.graphics.Canvas(it), wallpaper, w, h,
+                    GalleryRenderer.draw(context, android.graphics.Canvas(it), drawn, w, h,
                         weather = weather)
                 }
             }
@@ -203,6 +208,7 @@ internal object ClockGlassCache {
 }
 
 private val MOVING_WALLPAPERS = setOf(GalleryWallpaper.Kind.BUBBLES, GalleryWallpaper.Kind.SHUFFLE,
+    GalleryWallpaper.Kind.WEB,
     GalleryWallpaper.Kind.ASTRONOMY, GalleryWallpaper.Kind.WAVES, GalleryWallpaper.Kind.WEATHER)
 
 private const val GLASS_SOURCE_WIDTH = 540
@@ -289,6 +295,7 @@ fun LiveWallpaper(
         return
     }
     if (!wallpaper.kind.live || wallpaper.kind == GalleryWallpaper.Kind.SHUFFLE ||
+            wallpaper.kind == GalleryWallpaper.Kind.WEB ||
             wallpaper.kind == GalleryWallpaper.Kind.ASTRONOMY) {
         val shown = if (wallpaper.kind == GalleryWallpaper.Kind.SHUFFLE) {
             wallpaper.copy(kind = GalleryWallpaper.Kind.PHOTO, variant = 0,
@@ -309,6 +316,20 @@ fun LiveWallpaper(
                 size.height.toInt(), time, weather = weather)
         }
     }
+}
+
+@Composable
+private fun rememberWebPhoto(): String? {
+    val context = LocalContext.current
+    val store = remember(context) { GalleryStore.get(context) }
+    var photo by remember { mutableStateOf(WebShuffle.current(context)) }
+    DisposableEffect(store) {
+        val listener: () -> Unit = { photo = WebShuffle.current(context) }
+        store.addListener(listener)
+        WebShuffle.prefetch(context)
+        onDispose { store.removeListener(listener) }
+    }
+    return photo
 }
 
 /** A lightweight stand-in for SystemUI's clock, for tiles, the switcher and customising. */

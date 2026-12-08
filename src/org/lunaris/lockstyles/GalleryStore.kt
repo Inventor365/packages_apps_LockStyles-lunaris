@@ -185,6 +185,10 @@ class GalleryStore private constructor(private val context: Context) {
         get() = prefs.getLong(KEY_SHUFFLE_AT, 0)
         set(value) = prefs.edit().putLong(KEY_SHUFFLE_AT, value).apply()
 
+    var webPhoto: String?
+        get() = prefs.getString(KEY_WEB_PHOTO, null)
+        set(value) = prefs.edit().putString(KEY_WEB_PHOTO, value).apply()
+
     /** Copies a picked photo into the app, scaled to the screen, and returns its path. */
     fun importPhoto(uri: Uri): String? {
         var bitmap: Bitmap? = null
@@ -263,6 +267,9 @@ class GalleryStore private constructor(private val context: Context) {
         File(context.filesDir, "gallery").listFiles()?.forEach {
             if (it.absolutePath !in used) it.delete()
         }
+        val wallpapers = lockScreens.map { it.wallpaper } +
+            listOfNotNull(liveWallpaper(true), liveWallpaper(false))
+        if (wallpapers.none { it.kind == GalleryWallpaper.Kind.WEB }) WebShuffle.clear(context)
     }
 
     companion object {
@@ -274,6 +281,7 @@ class GalleryStore private constructor(private val context: Context) {
         private const val KEY_LIVE_HOME = "live_home"
         private const val KEY_SHUFFLE_INDEX = "shuffle_index"
         private const val KEY_SHUFFLE_AT = "shuffle_at"
+        private const val KEY_WEB_PHOTO = "web_photo"
 
         const val PACK_EMOJI = "emoji"
         const val PACK_KALEIDOSCOPE = "kaleidoscope"

@@ -174,6 +174,7 @@ fun wallpaperLabel(wallpaper: GalleryWallpaper): Int = when (wallpaper.kind) {
     Kind.KALEIDOSCOPE -> R.string.gallery_kaleidoscope
     Kind.PHOTO -> R.string.gallery_photo
     Kind.SHUFFLE -> R.string.gallery_photo_shuffle
+    Kind.WEB -> R.string.gallery_web_shuffle
 }
 
 private val CardCorner = 28.dp

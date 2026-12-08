@@ -487,6 +487,27 @@ private fun WallpaperColourControl(value: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
+private fun ShuffleControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpaper) -> Unit) {
+    val modes = listOf(Shuffle.ON_TAP, Shuffle.ON_LOCK, Shuffle.TIMER, Shuffle.DAILY)
+    Chips(listOf(stringResource(R.string.gallery_shuffle_tap),
+        stringResource(R.string.gallery_shuffle_lock),
+        stringResource(R.string.gallery_shuffle_timer),
+        stringResource(R.string.gallery_shuffle_daily)), modes.indexOf(wallpaper.shuffle)) {
+        onChange(wallpaper.copy(shuffle = modes[it]))
+    }
+    if (wallpaper.shuffle == Shuffle.TIMER) {
+        val intervals = GalleryWallpaper.INTERVALS
+        SheetLabel(stringResource(R.string.gallery_shuffle_interval))
+        Chips(intervals.map { minutes ->
+            if (minutes < 60) stringResource(R.string.gallery_shuffle_minutes, minutes)
+            else stringResource(R.string.gallery_shuffle_hours, minutes / 60)
+        }, intervals.indexOf(wallpaper.interval)) {
+            onChange(wallpaper.copy(interval = intervals[it]))
+        }
+    }
+}
+
+@Composable
 private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpaper) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (wallpaper.kind) {
@@ -505,12 +526,7 @@ private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpape
                     icon = Icons.Rounded.Layers,
                 )
             }
-            Kind.SHUFFLE -> Chips(listOf(stringResource(R.string.gallery_shuffle_tap),
-                stringResource(R.string.gallery_shuffle_lock),
-                stringResource(R.string.gallery_shuffle_hourly),
-                stringResource(R.string.gallery_shuffle_daily)), wallpaper.shuffle.ordinal) {
-                onChange(wallpaper.copy(shuffle = Shuffle.entries[it]))
-            }
+            Kind.SHUFFLE, Kind.WEB -> ShuffleControls(wallpaper, onChange)
             Kind.COLOUR -> {
                 val gradient = wallpaper.variant == GalleryWallpaper.COLOUR_GRADIENT
                 Chips(listOf(stringResource(R.string.gallery_colour_vibrant),

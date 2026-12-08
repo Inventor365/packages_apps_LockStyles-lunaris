@@ -1,6 +1,10 @@
 package org.lunaris.lockstyles
 
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -27,6 +31,12 @@ class GalleryWallpaperService : WallpaperService() {
         private val weatherObserver = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) = refreshWeather()
         }
+        private val screenOffReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                // "On lock": the next photo is waiting the next time the screen comes on.
+                if (!isPreview) maybeAdvanceShuffle(onLock = true)
+            }
+        }
         private var visible = false
         private var weather: GalleryWeather.Snapshot? = null
         private var width = 0
@@ -44,9 +54,12 @@ class GalleryWallpaperService : WallpaperService() {
             store.addListener(onStoreChanged)
             contentResolver.registerContentObserver(WEATHER_URI, true, weatherObserver)
             refreshWeather()
+            prefetchWeb()
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), null, handler)
         }
 
         override fun onDestroy() {
+            unregisterReceiver(screenOffReceiver)
             store.removeListener(onStoreChanged)
             contentResolver.unregisterContentObserver(weatherObserver)
             handler.removeCallbacksAndMessages(null)
@@ -64,21 +77,20 @@ class GalleryWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             this.visible = visible
             if (visible) {
+                prefetchWeb()
                 maybeAdvanceShuffle(onLock = false)
                 handler.post(drawFrame)
             } else {
                 handler.removeCallbacks(drawFrame)
-                // "On lock": the next photo is waiting the next time the screen comes on.
-                maybeAdvanceShuffle(onLock = true)
             }
         }
 
         override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: Bundle?,
                 resultRequested: Boolean): Bundle? {
             val shuffle = wallpaper
-            if (action == WallpaperManager.COMMAND_TAP && shuffle?.kind == Kind.SHUFFLE &&
+            if (action == WallpaperManager.COMMAND_TAP && shuffle?.shuffles == true &&
                     shuffle.shuffle == Shuffle.ON_TAP) {
-                advanceShuffle()
+                advanceShuffle(shuffle)
                 handler.post(drawFrame)
             }
             return null
@@ -91,19 +103,24 @@ class GalleryWallpaperService : WallpaperService() {
             }
         }
 
+        private fun prefetchWeb() {
+            if (wallpaper?.kind == Kind.WEB) WebShuffle.prefetch(this@GalleryWallpaperService)
+        }
+
         private fun maybeAdvanceShuffle(onLock: Boolean) {
-            val shuffle = wallpaper?.takeIf { it.kind == Kind.SHUFFLE } ?: return
+            val shuffle = wallpaper?.takeIf { it.shuffles } ?: return
             val now = System.currentTimeMillis()
             val due = when (shuffle.shuffle) {
                 Shuffle.ON_LOCK -> onLock
-                Shuffle.HOURLY -> !onLock && now - store.shuffleChangedAt >= 3_600_000L
+                Shuffle.TIMER -> !onLock && now - store.shuffleChangedAt >= shuffle.intervalMs
                 Shuffle.DAILY -> !onLock && dayOf(now) != dayOf(store.shuffleChangedAt)
                 Shuffle.ON_TAP -> false
             }
-            if (due) advanceShuffle()
+            if (due) advanceShuffle(shuffle)
         }
 
-        private fun advanceShuffle() {
+        private fun advanceShuffle(shuffle: GalleryWallpaper) {
+            if (shuffle.kind == Kind.WEB) WebShuffle.advance(this@GalleryWallpaperService)
             store.shuffleIndex = store.shuffleIndex + 1
             store.shuffleChangedAt = System.currentTimeMillis()
         }
@@ -138,7 +155,8 @@ class GalleryWallpaperService : WallpaperService() {
                 animate -> 33L
                 spec.kind == Kind.ASTRONOMY || spec.kind == Kind.WAVES -> 60_000L
                 spec.kind == Kind.WEATHER -> 15 * 60_000L
-                spec.kind == Kind.SHUFFLE && spec.shuffle == Shuffle.HOURLY -> 60_000L
+                spec.shuffles && spec.shuffle == Shuffle.TIMER -> (spec.intervalMs -
+                    (System.currentTimeMillis() - store.shuffleChangedAt)).coerceIn(1_000L, spec.intervalMs)
                 else -> -1L
             }
             if (delay > 0) handler.postDelayed(drawFrame, delay)
