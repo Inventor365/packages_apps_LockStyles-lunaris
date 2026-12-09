@@ -108,6 +108,8 @@ internal fun IndependentInfoPreview(
     onPinchStart: (() -> Unit)? = null,
     onPinch: ((Float) -> Unit)? = null,
     onPinchEnd: (() -> Unit)? = null,
+    smallLayout: ExtraInfoFreeformLayout? = null,
+    small: Boolean = false,
 ) {
     val context = LocalContext.current
     val geometry = CustomClocks.geometry(context)
@@ -139,6 +141,8 @@ internal fun IndependentInfoPreview(
                 it.onPinchEnd = onPinchEnd
                 it.wallpaper = bitmap
                 it.widgets.selection = layout
+                it.widgets.smallSelection = smallLayout.takeIf { onEdit == null }
+                it.widgets.setClockSmall(small, animate = true)
                 it.widgets.data = InfoData.SAMPLE
                 it.widgets.appearance = appearance
                 it.setGlassMaterial(glass)

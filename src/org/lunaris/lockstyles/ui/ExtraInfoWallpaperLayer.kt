@@ -107,9 +107,10 @@ internal fun IndependentInfoWallpaperLayer(
         remember(largeRaw, rows, catalog) {
             ExtraInfoFreeformLayout.parse(largeRaw, catalog, ExtraInfoLayout.parse(rows, catalog))
         }
-    val layout = if (useSmall) remember(smallRaw, large, catalog) {
+    val smallLayout = if (smallEnabled) remember(smallRaw, large, catalog) {
         ExtraInfoFreeformLayout.parse(smallRaw, catalog, large)
-    } else large
+    } else null
+    val layout = if (useSmall && fullScreen) smallLayout ?: large else large
     val save: (ExtraInfoFreeformLayout) -> Unit = {
         if (useSmall) smallRaw = it.encode() else largeRaw = it.encode()
     }
@@ -133,5 +134,7 @@ internal fun IndependentInfoWallpaperLayer(
             }
         } } else null,
         onPinchEnd = if (fullScreen && selected != null) { { pinchBase = null } } else null,
+        smallLayout = smallLayout.takeIf { !fullScreen },
+        small = useSmall,
     )
 }

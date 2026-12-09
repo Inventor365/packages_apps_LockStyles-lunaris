@@ -1,10 +1,14 @@
 package org.lunaris.lockstyles.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -133,6 +138,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.lunaris.clockmaker.ClockDesign
 import org.lunaris.clockmaker.ClockDigitAlignment
+import org.lunaris.clockmaker.DynamicClockSettings
 import org.lunaris.lockstyles.ClockMakerStore
 import org.lunaris.lockstyles.LockscreenApps
 import org.lunaris.lockstyles.ClockStyle
@@ -226,6 +232,7 @@ private fun CustomiseContent(
     var tab by remember { mutableStateOf(if (openClock) CustomizerTab.CLOCK else CustomizerTab.WALLPAPER) }
     var appWidgets by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
+    var previewSmall by rememberSaveable(initial.id) { mutableStateOf(false) }
     fun openPanel(target: CustomizerTab) { tab = target; panelOpen = true }
     androidx.activity.compose.BackHandler(enabled = fullScreen) { fullScreen = false }
     androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { panelOpen = false }
@@ -268,42 +275,62 @@ private fun CustomiseContent(
                 LockScreenWallpaper(wallpaper, Modifier.fillMaxSize(), weather = weather)
                 val onLight = rememberTopLight(wallpaper)
                 val previewDynamic = dynamicClock.enabled && !(panelOpen && tab == CustomizerTab.CLOCK)
-                val previewClock = if (previewDynamic) dynamicClock.large else clock
-                val previewTuning = if (previewDynamic) previewClock.tuning ?: tuning else tuning
-                if (previewClock.face > 0 || previewDynamic) {
-                    CustomClockLayer(previewClock, tuning = previewTuning, wallpaper = wallpaper, onBottomChanged = { clockBottom = it })
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f)
-                        .semantics { contentDescription = editClockLabel }
-                        .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.CLOCK) })
-                } else BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val screenHeight = maxHeight
-                    val dateSize = (maxWidth.value * 0.055f).sp
-                    Column(
-                        Modifier.fillMaxWidth().onSizeChanged {
-                            clockBottom = ClockPreviewBounds(it.height.toFloat(), it.height.toFloat())
-                        }
-                            .padding(top = maxHeight * 0.1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(dateString(), color = if (onLight) Color(0xFF1C1C1E) else Color.White,
-                            fontSize = dateSize, fontWeight = FontWeight.Medium)
-                        Box(
-                            Modifier.clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, Color(0x66FFFFFF).copy(alpha = 0.4f * appear.value),
-                                    RoundedCornerShape(16.dp))
-                                .background(Color(0x14FFFFFF).copy(alpha = 0.08f * appear.value))
-                                .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.CLOCK) }
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            ClockText(previewClock, screenHeight * if (previewClock.small) 0.06f else 0.24f,
-                                fixedTime = false, onLight = onLight)
+                val showSmall = previewSmall && canPreviewSmall(dynamicClock, clock) &&
+                    !(panelOpen && tab == CustomizerTab.CLOCK)
+                fun previewClockFor(small: Boolean) = when {
+                    previewDynamic -> if (small) dynamicClock.small else dynamicClock.large
+                    small -> clock.copy(small = true)
+                    else -> clock
+                }
+                val previewClock = previewClockFor(showSmall)
+                Crossfade(
+                    targetState = showSmall,
+                    modifier = Modifier.fillMaxSize(),
+                    animationSpec = tween(DynamicClockSettings.TRANSITION_DURATION.toInt(),
+                        easing = FastOutSlowInEasing),
+                    label = "previewClockSize",
+                ) { small ->
+                    val stateClock = previewClockFor(small)
+                    val previewTuning = if (previewDynamic) stateClock.tuning ?: tuning else tuning
+                    val reportBottom: (ClockPreviewBounds) -> Unit = { if (small == showSmall) clockBottom = it }
+                    Box(Modifier.fillMaxSize()) {
+                        if (stateClock.face > 0 || previewDynamic) {
+                            CustomClockLayer(stateClock, tuning = previewTuning, wallpaper = wallpaper, onBottomChanged = reportBottom)
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f)
+                                .semantics { contentDescription = editClockLabel }
+                                .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.CLOCK) })
+                        } else BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val screenHeight = maxHeight
+                            val dateSize = (maxWidth.value * 0.055f).sp
+                            Column(
+                                Modifier.fillMaxWidth().onSizeChanged {
+                                    reportBottom(ClockPreviewBounds(it.height.toFloat(), it.height.toFloat()))
+                                }
+                                    .padding(top = maxHeight * 0.1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(dateString(), color = if (onLight) Color(0xFF1C1C1E) else Color.White,
+                                    fontSize = dateSize, fontWeight = FontWeight.Medium)
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(16.dp))
+                                        .border(1.dp, Color(0x66FFFFFF).copy(alpha = 0.4f * appear.value),
+                                            RoundedCornerShape(16.dp))
+                                        .background(Color(0x14FFFFFF).copy(alpha = 0.08f * appear.value))
+                                        .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.CLOCK) }
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    ClockText(stateClock, screenHeight * if (stateClock.small) 0.06f else 0.24f,
+                                        fixedTime = false, onLight = onLight)
+                                }
+                            }
                         }
                     }
                 }
 
                 DepthWallpaperLayer(wallpaper)
-                val infoBottom = ExtraInfoWallpaperLayer(clockBottom?.layoutBottom, wallpaper)
-                AppWidgetWallpaperLayer(infoBottom, clockBottom)
+                val shownBottom = animatedClockBounds(clockBottom, showSmall)
+                val infoBottom = ExtraInfoWallpaperLayer(shownBottom?.layoutBottom, wallpaper)
+                AppWidgetWallpaperLayer(infoBottom, shownBottom)
                 IndependentInfoWallpaperLayer(wallpaper, fullScreen,
                     small = previewClock.small && (previewDynamic || previewClock.face == 0))
             }
@@ -330,6 +357,30 @@ private fun CustomiseContent(
 
         val fabSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
         val fabEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedVisibility(
+            visible = !panelOpen && !fullScreen && canPreviewSmall(dynamicClock, clock),
+            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
+                .padding(start = 16.dp, end = 88.dp, bottom = 16.dp).alpha(appear.value),
+            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
+            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shadowElevation = 6.dp,
+                modifier = Modifier.widthIn(max = 320.dp),
+            ) {
+                ExpressiveConnectedRow(
+                    labels = listOf(
+                        stringResource(R.string.extra_info_clock_large),
+                        stringResource(R.string.extra_info_clock_small),
+                    ),
+                    selected = if (previewSmall) 1 else 0,
+                    onSelect = { previewSmall = it == 1 },
+                    modifier = Modifier.padding(4.dp),
+                )
+            }
+        }
         AnimatedVisibility(
             visible = fullScreen,
             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
@@ -1473,3 +1524,39 @@ private fun HomeDialog(
         }
     }
 }
+
+private class ClockSizeSwitch(var small: Boolean) {
+    var until = 0L
+    var ready = false
+}
+
+@Composable
+private fun animatedClockBounds(bounds: ClockPreviewBounds?, small: Boolean): ClockPreviewBounds? {
+    val layoutBottom = remember { Animatable(0f) }
+    val visualBottom = remember { Animatable(0f) }
+    val switch = remember { ClockSizeSwitch(small) }
+    if (switch.small != small) {
+        switch.small = small
+        switch.until = SystemClock.uptimeMillis() + DynamicClockSettings.TRANSITION_DURATION * 2
+    }
+    LaunchedEffect(bounds) {
+        val target = bounds ?: return@LaunchedEffect
+        if (switch.ready && SystemClock.uptimeMillis() < switch.until) {
+            val spec = tween<Float>(DynamicClockSettings.TRANSITION_DURATION.toInt(), easing = FastOutSlowInEasing)
+            launch { layoutBottom.animateTo(target.layoutBottom, spec) }
+            launch { visualBottom.animateTo(target.visualBottom, spec) }
+        } else {
+            layoutBottom.snapTo(target.layoutBottom)
+            visualBottom.snapTo(target.visualBottom)
+        }
+        switch.ready = true
+    }
+    val animating = switch.ready && SystemClock.uptimeMillis() < switch.until ||
+        layoutBottom.isRunning || visualBottom.isRunning
+    return if (bounds != null && animating)
+        bounds.copy(layoutBottom = layoutBottom.value, visualBottom = visualBottom.value)
+    else bounds
+}
+
+private fun canPreviewSmall(dynamicClock: DynamicClockConfiguration, clock: ClockStyle) =
+    dynamicClock.enabled || clock.face == 0 && !clock.small
