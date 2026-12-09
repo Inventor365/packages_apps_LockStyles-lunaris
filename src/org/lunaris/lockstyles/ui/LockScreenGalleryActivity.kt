@@ -567,7 +567,9 @@ class LockScreenGalleryActivity : ComponentActivity() {
         store.retainImportedPhotos(lockScreen.wallpaper.photos)
         lifecycleScope.launch {
             try {
-                if (updateWallpaper && lockScreen.wallpaper.depth) {
+                if (updateWallpaper && lockScreen.wallpaper.depth && withContext(Dispatchers.IO) {
+                        lockScreen.depthSubject?.matches(this@LockScreenGalleryActivity, lockScreen.wallpaper) != true
+                    }) {
                     Toast.makeText(this@LockScreenGalleryActivity,
                         R.string.depthwall_extracting_toast, Toast.LENGTH_LONG).show()
                 }
@@ -593,6 +595,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                     lockScreen
                                 }
                                 store.save(saved, makeCurrent = true)
+                                store.captureDepthSubject()
                                 store.pruneImportedPhotos()
                             }
                         }

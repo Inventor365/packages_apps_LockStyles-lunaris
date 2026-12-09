@@ -52,11 +52,12 @@ object GalleryApplier {
         val (w, h) = screenSize(context)
         val wallpaper = lockScreen.wallpaper
         val live = ComponentName(context, GalleryWallpaperService::class.java)
-        val wantsDepth = wallpaper.kind == GalleryWallpaper.Kind.PHOTO && wallpaper.depth
+        val wantsDepth = wallpaper.wantsDepth
+        val savedSubject = lockScreen.depthSubject?.takeIf { wantsDepth && it.matches(context, wallpaper) }
         // The extractor treats any live home wallpaper as a signal to read its device-protected
         // snapshot instead of the lock wallpaper. Keep the component so KEEP can be restored
         // after we briefly make the home wallpaper static for extraction.
-        val keptHomeLive = if (wantsDepth && lockScreen.home == HomeStyle.KEEP) {
+        val keptHomeLive = if (wantsDepth && savedSubject == null && lockScreen.home == HomeStyle.KEEP) {
             wm.wallpaperInfo?.component
         } else null
         var depthReady = false
@@ -69,7 +70,9 @@ object GalleryApplier {
                 // An effect runs from the lock screen into the home screen, so it covers both.
                 store.setLiveWallpaper(lock = false, wallpaper = null)
                 store.setLiveWallpaper(lock = true, wallpaper = wallpaper)
-                if (wantsDepth) {
+                if (savedSubject != null) {
+                    depthReady = DepthSubjects.publish(context, savedSubject)
+                } else if (wantsDepth) {
                     val photo = GalleryRenderer.toBitmap(context, wallpaper, w, h)
                     try {
                         // The extractor checks the home wallpaper's live/static state too.
@@ -141,7 +144,8 @@ object GalleryApplier {
                 // WallpaperManager changes from a live to a static wallpaper asynchronously. Do
                 // not ask the extractor to inspect the lock wallpaper until that transition is
                 // visible, otherwise it can still select the old live wallpaper's snapshot.
-                depthReady = waitForStaticHome(wm) && extractSubject(context)
+                depthReady = if (savedSubject != null) DepthSubjects.publish(context, savedSubject)
+                    else waitForStaticHome(wm) && extractSubject(context)
             } finally {
                 restoreKeptHome(wm, keptHomeLive)
             }
@@ -149,7 +153,7 @@ object GalleryApplier {
         Settings.System.putInt(context.contentResolver, DEPTH_ENABLED, if (depthReady) 1 else 0)
         // Effects are live wallpapers: auto-extraction could replace their still-photo mask.
         Settings.System.putInt(context.contentResolver, DEPTH_AUTO_SUBJECT,
-            if (depthReady && wallpaper.effect == 0) 1 else 0)
+            if (depthReady && wallpaper.effect == 0 && savedSubject == null) 1 else 0)
         return if (wantsDepth && !depthReady) Result.DEPTH_FAILED else Result.APPLIED
     }
 

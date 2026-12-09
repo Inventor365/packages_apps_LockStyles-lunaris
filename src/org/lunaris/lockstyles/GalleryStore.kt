@@ -3,6 +3,7 @@ package org.lunaris.lockstyles
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Log
@@ -13,6 +14,7 @@ import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.Keys
 import org.lunaris.lockstyles.settings.PresetSettings
 
 /** Saved lock screens, added wallpaper packs and what the live wallpaper should draw. */
@@ -55,8 +57,59 @@ class GalleryStore private constructor(private val context: Context) {
     @Synchronized
     fun syncCurrentSettings() {
         val current = lockScreens.firstOrNull { it.id == currentId } ?: return
-        val applied = withDeviceSettings(current)
+        val applied = withDeviceSettings(current).copy(depthSubject = deviceDepthSubject(current))
         if (applied != current) save(applied)
+        releaseDepthSubjects(current.depthSubject, applied.depthSubject)
+    }
+
+    @Synchronized
+    fun captureDepthSubject() {
+        val current = lockScreens.firstOrNull { it.id == currentId } ?: return
+        val subject = deviceDepthSubject(current)
+        if (subject != current.depthSubject) save(current.copy(depthSubject = subject))
+        releaseDepthSubjects(current.depthSubject, subject)
+    }
+
+    private fun deviceDepthSubject(current: LockScreen): DepthSubject? {
+        val stored = current.depthSubject
+        if (!current.wallpaper.wantsDepth) return stored
+        val path = Keys.DEPTH_SUBJECT.read(context)
+        if (path.isNullOrEmpty()) return if (Keys.DEPTH.read(context)) null else stored
+        if (stored != null && (path == stored.source || File(path).name == DepthSubjects.publishedName(stored))) {
+            return stored
+        }
+        return importSubject(File(path))?.let { DepthSubject(it, path, DepthSubject.key(current.wallpaper)) } ?: stored
+    }
+
+    private fun releaseDepthSubjects(old: DepthSubject?, new: DepthSubject?) {
+        if (old != new) discardImportedPhotos(listOfNotNull(old?.path, new?.path))
+    }
+
+    fun importSubject(source: File): String? {
+        var file: File? = null
+        return try {
+            require(source.isFile && source.length() in 1..DepthSubjects.MAX_BYTES)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(source.absolutePath, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0)
+            val extension = requireNotNull(DepthSubjects.extension(bounds.outMimeType))
+            val dir = File(context.filesDir, "gallery").apply { mkdirs() }
+            val destination = File(dir, "subject_${UUID.randomUUID()}.$extension")
+            file = destination
+            retainImportedPhotos(listOf(destination.absolutePath))
+            source.inputStream().use { input -> destination.outputStream().use { input.copyTo(it) } }
+            check(destination.length() == source.length())
+            destination.absolutePath
+        } catch (e: Exception) {
+            file?.let { destination ->
+                synchronized(this) {
+                    destination.delete()
+                    pendingPhotos -= destination.absolutePath
+                }
+            }
+            Log.w("GalleryStore", "Could not copy a depth subject", e)
+            null
+        }
     }
 
     fun withDeviceSettings(lockScreen: LockScreen): LockScreen = lockScreen.copy(
@@ -257,7 +310,8 @@ class GalleryStore private constructor(private val context: Context) {
     }
 
     private fun usedPhotos(): Set<String> =
-        lockScreens.flatMap { it.wallpaper.photos }.toSet() + pendingPhotos.keys +
+        lockScreens.flatMap { it.wallpaper.photos + listOfNotNull(it.depthSubject?.path) }.toSet() +
+            pendingPhotos.keys +
             listOfNotNull(liveWallpaper(true), liveWallpaper(false)).flatMap { it.photos }
 
     /** Removes imported photos no saved lock screen uses any more. */

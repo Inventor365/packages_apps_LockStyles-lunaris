@@ -27,13 +27,14 @@ class LockScreenArchive(private val context: Context) {
     private val clockArchive = ClockStyleArchive(context, clocks)
     private val photoDirectory = File(context.filesDir, "gallery")
 
-    enum class Kind { FONT, IMAGE, PHOTO }
+    enum class Kind { FONT, IMAGE, PHOTO, SUBJECT }
 
     data class Asset(val kind: Kind, val reference: String, val name: String, val path: String) {
         val maxBytes: Long get() = when (kind) {
             Kind.FONT -> ClockArchive.MAX_FONT_BYTES.toLong()
             Kind.IMAGE -> ClockImages.MAX_FILE_BYTES.toLong()
             Kind.PHOTO -> MAX_PHOTO_BYTES
+            Kind.SUBJECT -> DepthSubjects.MAX_BYTES
         }
 
         fun toJson() = JSONObject().put("kind", kind.name).put("reference", reference)
@@ -67,10 +68,18 @@ class LockScreenArchive(private val context: Context) {
             Asset(Kind.PHOTO, file.name, "Photo", "assets/${clockAssets.size + index}.jpg")
         }
         check(photos.isNotEmpty() || !screen.wallpaper.kind.needsPhotos())
+        val subjectFile = screen.depthSubject?.takeIf { it.matches(context, screen.wallpaper) }?.file(context)
+        val subjectAsset = subjectFile?.let { file ->
+            val extension = file.extension.lowercase()
+            Asset(Kind.SUBJECT, "subject.$extension", "Depth subject",
+                "assets/${clockAssets.size + photoAssets.size}.$extension")
+        }
         val json = screen.toJson()
         json.remove("id")
+        json.remove("depth_subject")
         json.getJSONObject("wallpaper").put("photos", JSONArray(photoAssets.map { it.reference }))
-        val assets = clockAssets + photoAssets
+        subjectAsset?.let { json.put("depth_subject", JSONObject().put("reference", it.reference)) }
+        val assets = clockAssets + photoAssets + listOfNotNull(subjectAsset)
         require(assets.size <= MAX_ASSETS && photoAssets.size <= MAX_PHOTOS)
         val manifest = JSONObject().put("format", FORMAT).put("version", VERSION).put("lock_screen", json)
             .put("assets", JSONArray().also { array -> assets.forEach { array.put(it.toJson()) } })
@@ -87,6 +96,7 @@ class LockScreenArchive(private val context: Context) {
                     zip.putNextEntry(ZipEntry(asset.path))
                     val input = when (asset.kind) {
                         Kind.PHOTO -> File(photoDirectory, asset.reference).inputStream()
+                        Kind.SUBJECT -> requireNotNull(subjectFile).inputStream()
                         else -> clockArchive.open(asset.toClockAsset())
                     }
                     total += input.use { copy(it, zip, minOf(asset.maxBytes, MAX_TOTAL_BYTES - total), checkActive) }
@@ -141,7 +151,17 @@ class LockScreenArchive(private val context: Context) {
             require(photos.isNotEmpty() || !parsed.wallpaper.kind.needsPhotos())
             val wallpaper = parsed.wallpaper.copy(photos = photos, emojis = parsed.wallpaper.emojis.take(512),
                 colors = parsed.wallpaper.colors.take(16))
-            val clockAssets = assets.filter { it.kind != Kind.PHOTO }.map { it.toClockAsset() }
+            val subjectReference = json.optJSONObject("depth_subject")?.optString("reference")
+            val depthSubject = assets.firstOrNull { it.kind == Kind.SUBJECT && it.reference == subjectReference }
+                ?.takeIf { wallpaper.wantsDepth }
+                ?.let { asset ->
+                    checkActive()
+                    store.importSubject(File(directory, asset.path.substringAfter('/')))?.let { path ->
+                        imported += path
+                        DepthSubject(path, null, DepthSubject.key(wallpaper))
+                    }
+                }
+            val clockAssets = assets.filter { it.kind == Kind.FONT || it.kind == Kind.IMAGE }.map { it.toClockAsset() }
             checkActive()
             return clocks.installAssets(clockAssets, directory, checkActive) { fonts, images ->
                 val ids = mutableMapOf<String, String>()
@@ -158,6 +178,7 @@ class LockScreenArchive(private val context: Context) {
                 )
                 val lockScreen = parsed.copy(
                     wallpaper = wallpaper,
+                    depthSubject = depthSubject,
                     clock = parsed.clock.remapped(),
                     dynamicClock = parsed.dynamicClock?.let { it.copy(small = it.small.remapped(), large = it.large.remapped()) },
                 )
@@ -178,7 +199,7 @@ class LockScreenArchive(private val context: Context) {
             val bytes = zip.readNBytes(MAX_MANIFEST_BYTES + 1)
             require(bytes.isNotEmpty() && bytes.size <= MAX_MANIFEST_BYTES)
             val manifest = JSONObject(bytes.toString(Charsets.UTF_8))
-            require(manifest.getString("format") == FORMAT && manifest.getInt("version") == VERSION)
+            require(manifest.getString("format") == FORMAT && manifest.getInt("version") in 1..VERSION)
             val array = manifest.getJSONArray("assets")
             require(array.length() <= MAX_ASSETS)
             val assets = List(array.length()) { index ->
@@ -214,6 +235,8 @@ class LockScreenArchive(private val context: Context) {
         val photos = screen.getJSONObject("wallpaper").optJSONArray("photos")
             ?.let { array -> List(array.length()) { array.optString(it) } }.orEmpty().toSet()
         require(photos.size <= MAX_PHOTOS)
+        val subject = screen.optJSONObject("depth_subject")?.optString("reference")
+        require(assets.count { it.kind == Kind.SUBJECT } <= 1)
         assets.forEach { asset ->
             require(ASSET_PATH.matches(asset.path) && asset.name.length in 1..60)
             val extension = asset.path.substringAfterLast('.')
@@ -224,6 +247,8 @@ class LockScreenArchive(private val context: Context) {
                     extension == asset.reference.substringAfterLast('.'))
                 Kind.PHOTO -> require(PHOTO_REFERENCE.matches(asset.reference) && asset.reference in photos &&
                     extension == "jpg")
+                Kind.SUBJECT -> require(SUBJECT_REFERENCE.matches(asset.reference) && asset.reference == subject &&
+                    extension == asset.reference.substringAfterLast('.'))
             }
         }
         styles.mapNotNull { it.design }.forEach { design ->
@@ -256,16 +281,17 @@ class LockScreenArchive(private val context: Context) {
         const val MIME_TYPE = "application/zip"
         const val EXTENSION = ".lockscreen.zip"
         private const val FORMAT = "org.lunaris.lockstyles.lockscreen"
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val MANIFEST = "lockscreen.json"
         private const val CLOCK_MANIFEST = "clock.json"
         private const val MAX_MANIFEST_BYTES = 1024 * 1024
         private const val MAX_PHOTOS = 30
         private const val MAX_PHOTO_BYTES = 32L * 1024 * 1024
-        private const val MAX_ASSETS = ClockDesign.MAX_ELEMENTS * 6 + 3 + MAX_PHOTOS
+        private const val MAX_ASSETS = ClockDesign.MAX_ELEMENTS * 6 + 3 + MAX_PHOTOS + 1
         private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
-        private val ASSET_PATH = Regex("assets/[0-9]{1,3}\\.(ttf|otf|img|json|jpg)")
+        private val ASSET_PATH = Regex("assets/[0-9]{1,3}\\.(ttf|otf|img|json|jpg|png|webp|gif)")
         private val FONT_REFERENCE = Regex("(import:[a-f0-9-]{36}\\.(ttf|otf)|bundled:[A-Za-z0-9_-]+)")
         private val PHOTO_REFERENCE = Regex("[A-Za-z0-9_-]{1,64}\\.jpg")
+        private val SUBJECT_REFERENCE = Regex("subject\\.(png|webp|gif)")
     }
 }

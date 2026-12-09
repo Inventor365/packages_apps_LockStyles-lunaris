@@ -126,6 +126,7 @@ data class LockScreen(
     val dynamicClock: DynamicClockConfiguration? = null,
     val settings: PresetSettings? = null,
     val name: String? = null,
+    val depthSubject: DepthSubject? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -137,6 +138,7 @@ data class LockScreen(
             .put("dynamic_clock", dynamicClock?.toJson() ?: JSONObject.NULL)
             .apply { settings?.let { put("settings", it.toJson()) } }
             .apply { name?.let { put("name", it) } }
+            .apply { depthSubject?.let { put("depth_subject", it.toJson()) } }
 
     companion object {
         fun fromJson(json: JSONObject) =
@@ -152,6 +154,7 @@ data class LockScreen(
                 dynamicClock = json.optJSONObject("dynamic_clock")?.let(DynamicClockConfiguration::fromJson),
                 settings = json.optJSONObject("settings")?.let(PresetSettings::fromJson),
                 name = if (json.isNull("name")) null else cleanName(json.optString("name")),
+                depthSubject = json.optJSONObject("depth_subject")?.let(DepthSubject::fromJson),
             )
 
         const val MAX_NAME_LENGTH = 40
