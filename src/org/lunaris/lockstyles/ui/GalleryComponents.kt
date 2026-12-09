@@ -48,6 +48,8 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -414,7 +416,12 @@ fun LockClock(
     }
 }
 
-data class ClockPreviewBounds(val layoutBottom: Float, val visualBottom: Float)
+data class ClockPreviewBounds(
+    val layoutBottom: Float,
+    val visualBottom: Float,
+    val visual: Rect = Rect.Zero,
+    val pivot: Offset = Offset.Unspecified,
+)
 
 @Composable
 fun CustomClockLayer(
@@ -481,7 +488,12 @@ fun CustomClockLayer(
             val layout = (frame.top + ClockViewTransform.layoutHeight(frame.width,
                 height, frame.scale).coerceAtLeast(0)) * k
             ClockPreviewBounds(layout, if (frame.alpha > 0f)
-                maxOf(layout, (frame.top + visual.bottom) * k) else layout)
+                maxOf(layout, (frame.top + visual.bottom) * k) else layout,
+                visual = Rect((frame.side + visual.left) * k,
+                    (frame.top + visual.top) * k, (frame.side + visual.right) * k,
+                    (frame.top + visual.bottom) * k),
+                pivot = Offset((frame.side + frame.width / 2f) * k,
+                    (frame.top + height / 2f) * k))
         }
         SideEffect { onBottomChanged?.invoke(bottom) }
         Image(

@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
@@ -302,6 +304,12 @@ private class MakerPreview(context: Context) : ViewGroup(context) {
         val layoutBottom = (frame.top + ClockViewTransform.layoutHeight(clock.width,
             clock.height, clock.scaleX, clockMaker = true).coerceAtLeast(0)) * scale + stage.translationY
         onBottomChanged?.invoke(ClockPreviewBounds(layoutBottom, if (clock.alpha > 0f)
-            maxOf(layoutBottom, bounds.bottom * scale + stage.translationY) else layoutBottom))
+            maxOf(layoutBottom, bounds.bottom * scale + stage.translationY) else layoutBottom,
+            visual = Rect(
+                bounds.left * scale + stage.translationX, bounds.top * scale + stage.translationY,
+                bounds.right * scale + stage.translationX, bounds.bottom * scale + stage.translationY),
+            pivot = Offset(
+                (clock.left + clock.pivotX) * scale + stage.translationX,
+                (clock.top + clock.pivotY) * scale + stage.translationY)))
     }
 }

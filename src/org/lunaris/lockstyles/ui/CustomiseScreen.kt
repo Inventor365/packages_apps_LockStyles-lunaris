@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -772,15 +774,32 @@ internal fun ClockSheet(
                 Box(Modifier.padding(horizontal = LocalCardInset.current)) {
                     SectionHeader(stringResource(R.string.home_clock_adjust))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    Box(Modifier.height(180.dp).aspectRatio(CustomClocks.geometry(context, true).aspect)
-                        .clip(MaterialTheme.shapes.large)) {
+                var editing by rememberSaveable { mutableStateOf(false) }
+                val editLabel = stringResource(R.string.home_clock_edit_fullscreen)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.height(240.dp).aspectRatio(CustomClocks.geometry(context, true).aspect)
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(onClickLabel = editLabel, role = Role.Button) { editing = true }) {
                         LockScreenPreviewLayout(Modifier.fillMaxSize(), homeScreen = true) {
                             WallpaperImage(wallpaper, Modifier.fillMaxSize())
                             CustomClockLayer(homeClock, tuning = layout.applyTo(homeTuning),
                                 wallpaper = wallpaper, homeScreen = true)
                         }
+                        Surface(Modifier.align(Alignment.BottomEnd).padding(8.dp), shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)) {
+                            Icon(Icons.Rounded.OpenInFull, null, Modifier.padding(6.dp).size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
+                    Text(editLabel, style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (editing) {
+                    HomeClockEditor(homeClock, homeTuning, layout, customised = clock.homeLayout != null,
+                        wallpaper = wallpaper,
+                        onChange = { onChange(clock.copy(homeLayout = it)) },
+                        onDismiss = { editing = false })
                 }
                 TuningSlider(stringResource(R.string.home_clock_size), layout.scale, 25..150,
                     "%", homeTuning.scale) { onChange(clock.copy(homeLayout = layout.copy(scale = it))) }

@@ -424,7 +424,7 @@ private fun IndependentInfoEditor(
 }
 
 @Composable
-private fun DialogSystemBars(hidden: Boolean) {
+internal fun DialogSystemBars(hidden: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(view, hidden) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
