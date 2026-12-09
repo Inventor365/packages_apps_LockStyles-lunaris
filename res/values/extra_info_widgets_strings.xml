@@ -32,4 +32,14 @@
     <string name="extra_info_front">Bring to front</string>
     <string name="extra_info_select_hint">Add a widget, then drag it anywhere on the preview.</string>
     <string name="extra_info_picker_independent_hint">Choose a design to add to the preview. Up to five widgets can be placed independently.</string>
+    <string name="extra_info_small_clock_title">Separate layout for small clock</string>
+    <string name="extra_info_small_clock_summary">Use different widgets and positions when notifications or media shrink the clock. Widgets glide between the two layouts as the clock changes size.</string>
+    <string name="extra_info_clock_large">Large clock</string>
+    <string name="extra_info_clock_small">Small clock</string>
+    <string name="extra_info_large_clock_hint">Shown when there are no notifications or media on the lock screen.</string>
+    <string name="extra_info_small_clock_hint">Shown while notifications or media make the clock small. Widgets in both layouts move into place; the others fade in or out.</string>
+    <string name="extra_info_small_clock_unsupported">This clock style has no small size, so only the large clock layout is used. Turn on Dynamic clock or use the default clock to show this layout.</string>
+    <string name="extra_info_edit_large">Edit large clock layout</string>
+    <string name="extra_info_edit_small">Edit small clock layout</string>
+    <string name="extra_info_copy_large">Copy large clock layout</string>
 </resources>

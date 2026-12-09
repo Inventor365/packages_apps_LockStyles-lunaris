@@ -2,6 +2,16 @@
 package org.lunaris.lockstyles.settings.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.ui.unit.IntSize
+import org.lunaris.lockstyles.DynamicClockConfiguration
+import org.lunaris.lockstyles.DynamicClocks
+import org.lunaris.lockstyles.settings.ui.components.ModernSettingSwitch
+import org.lunaris.lockstyles.ui.ExpressiveConnectedRow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,16 +158,48 @@ internal fun IndependentInfoPreview(
     }
 }
 
+private data class InfoClockPreview(val clock: ClockStyle, val dynamic: Boolean)
+
+@Composable
+private fun rememberDynamicClockPreview(current: LockScreen?): DynamicClockConfiguration? {
+    val context = LocalContext.current
+    val dynamicEnabled by Keys.DYNAMIC_CLOCK.state()
+    val saved = remember(context, current) {
+        current?.dynamicClock ?: runCatching { DynamicClocks.load(context) }.getOrNull()
+    }
+    return saved?.takeIf { dynamicEnabled }
+}
+
+private fun infoClockPreview(
+    current: LockScreen?,
+    dynamic: DynamicClockConfiguration?,
+    small: Boolean,
+): Pair<InfoClockPreview, Boolean> {
+    val clock = current?.clock ?: ClockStyle()
+    return when {
+        dynamic != null -> InfoClockPreview(if (small) dynamic.small else dynamic.large, true) to true
+        !small -> InfoClockPreview(clock, false) to true
+        clock.face == 0 -> InfoClockPreview(clock.copy(small = true), false) to true
+        else -> InfoClockPreview(clock, false) to false
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun IndependentInfoPanel(preview: LockScreen? = null) {
     val context = LocalContext.current
     val catalog = remember(context) { ExtraInfoCatalog.load(context) }
     val rows by Keys.EXTRA_INFO_LAYOUT.state()
     var raw by Keys.EXTRA_INFO_FREEFORM.state()
+    var smallEnabled by Keys.EXTRA_INFO_SMALL_CLOCK.state()
+    var smallRaw by Keys.EXTRA_INFO_SMALL_FREEFORM.state()
     val layout =
         remember(raw, rows, catalog) {
             ExtraInfoFreeformLayout.parse(raw, catalog, ExtraInfoLayout.parse(rows, catalog))
         }
+    val smallLayout = remember(smallRaw, layout, catalog) {
+        ExtraInfoFreeformLayout.parse(smallRaw, catalog, layout)
+    }
     val current =
         preview
             ?: remember(context) {
@@ -165,41 +207,110 @@ internal fun IndependentInfoPanel(preview: LockScreen? = null) {
                 store.lockScreens.firstOrNull { it.id == store.currentId }
             }
     val wallpaper = current?.wallpaper ?: GalleryWallpaper(GalleryWallpaper.Kind.COLOUR)
-    val clock = current?.clock ?: ClockStyle()
-    var editing by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var smallSelected by rememberSaveable { mutableStateOf(false) }
+    val small = smallEnabled && smallSelected
+    val dynamic = rememberDynamicClockPreview(current)
+    val supported = infoClockPreview(current, dynamic, true).second
+    val shown = if (small) smallLayout else layout
+    var editing by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    Column(
+        Modifier.fillMaxWidth().animateContentSize(spatial),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(
             stringResource(R.string.extra_info_independent_hint),
             style = MaterialTheme.typography.bodySmall,
         )
-        Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
-            PositionPreview(layout, wallpaper, clock)
+        ModernSettingSwitch(
+            title = stringResource(R.string.extra_info_small_clock_title),
+            subtitle = stringResource(R.string.extra_info_small_clock_summary),
+            checked = smallEnabled,
+            onCheckedChange = {
+                if (it && smallRaw == null) smallRaw = layout.encode()
+                smallEnabled = it
+                if (it) smallSelected = true
+            },
+            icon = Icons.Rounded.Schedule,
+        )
+        if (smallEnabled) {
+            ExpressiveConnectedRow(
+                labels = listOf(
+                    stringResource(R.string.extra_info_clock_large),
+                    stringResource(R.string.extra_info_clock_small),
+                ),
+                selected = if (small) 1 else 0,
+                onSelect = { smallSelected = it == 1 },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Crossfade(
+            targetState = small,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(),
+            label = "infoClockSize",
+        ) { previewSmall ->
+            val previewClock = infoClockPreview(current, dynamic, previewSmall).first
+            Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
+                PositionPreview(if (previewSmall) smallLayout else layout, wallpaper,
+                    previewClock.clock, previewClock.dynamic)
+            }
+        }
+        if (smallEnabled) {
+            Text(
+                stringResource(
+                    when {
+                        !supported -> R.string.extra_info_small_clock_unsupported
+                        small -> R.string.extra_info_small_clock_hint
+                        else -> R.string.extra_info_large_clock_hint
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (supported) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error,
+            )
         }
         Text(
             stringResource(
                 R.string.extra_info_widget_count,
-                layout.widgets.size,
+                shown.widgets.size,
                 ExtraInfoFreeformLayout.MAX_WIDGETS,
             ),
             style = MaterialTheme.typography.labelLarge,
         )
         ExpressiveButton(
-            label = stringResource(R.string.extra_info_edit_positions),
-            onClick = { editing = true },
+            label = stringResource(
+                if (!smallEnabled) R.string.extra_info_edit_positions
+                else if (small) R.string.extra_info_edit_small
+                else R.string.extra_info_edit_large
+            ),
+            onClick = { editing = small },
             primary = false,
+            icon = Icons.Rounded.Edit,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (small) {
+            ExpressiveButton(
+                label = stringResource(R.string.extra_info_copy_large),
+                onClick = { smallRaw = layout.encode() },
+                primary = false,
+                enabled = smallLayout != layout,
+                icon = Icons.Rounded.ContentCopy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
-    if (editing) {
+    editing?.let { editingSmall ->
+        val editClock = infoClockPreview(current, dynamic, editingSmall).first
         IndependentInfoEditor(
-            layout,
+            if (editingSmall) smallLayout else layout,
             catalog,
             wallpaper,
-            clock,
-            onDismiss = { editing = false },
+            editClock,
+            editingSmall.takeIf { smallEnabled },
+            onDismiss = { editing = null },
             onSave = {
-                raw = it.encode()
-                editing = false
+                if (editingSmall) smallRaw = it.encode() else raw = it.encode()
+                editing = null
             },
         )
     }
@@ -210,6 +321,7 @@ private fun PositionPreview(
     layout: ExtraInfoFreeformLayout,
     wallpaper: GalleryWallpaper,
     clock: ClockStyle,
+    dynamicClock: Boolean,
     selected: String? = null,
     onSelected: ((String) -> Unit)? = null,
     onEdit: ((ExtraInfoFreeformLayout) -> Unit)? = null,
@@ -223,7 +335,8 @@ private fun PositionPreview(
         val width = minOf(maxWidth, maxHeight * aspect)
         Box(Modifier.size(width, width / aspect).clip(RoundedCornerShape(20.dp))) {
             LockScreenPreviewLayout(Modifier.fillMaxSize()) {
-                LockScreenCard(wallpaper, clock, Modifier.fillMaxSize(), showExtraInfo = false)
+                LockScreenCard(wallpaper, clock, Modifier.fillMaxSize(), showExtraInfo = false,
+                    dynamicClock = dynamicClock)
                 IndependentInfoPreview(
                     layout,
                     wallpaper,
@@ -246,7 +359,8 @@ private fun IndependentInfoEditor(
     initial: ExtraInfoFreeformLayout,
     catalog: List<InfoWidget>,
     wallpaper: GalleryWallpaper,
-    clock: ClockStyle,
+    clock: InfoClockPreview,
+    small: Boolean?,
     onDismiss: () -> Unit,
     onSave: (ExtraInfoFreeformLayout) -> Unit,
 ) {
@@ -288,11 +402,18 @@ private fun IndependentInfoEditor(
                     TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    Text(
-                        stringResource(R.string.extra_info_editor_title),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.extra_info_editor_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (small != null) Text(
+                            stringResource(if (small) R.string.extra_info_clock_small
+                                else R.string.extra_info_clock_large),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     FilledTonalIconButton(onClick = { fullScreen = true }, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Fullscreen, stringResource(R.string.clock_maker_editor_fullscreen))
                     }
@@ -344,7 +465,8 @@ private fun IndependentInfoEditor(
                                 PositionPreview(
                                     layout,
                                     wallpaper,
-                                    clock,
+                                    clock.clock,
+                                    clock.dynamic,
                                     selected,
                                     { selected = it },
                                     edit,
@@ -368,7 +490,8 @@ private fun IndependentInfoEditor(
                                 PositionPreview(
                                     layout,
                                     wallpaper,
-                                    clock,
+                                    clock.clock,
+                                    clock.dynamic,
                                     selected,
                                     { selected = it },
                                     edit,

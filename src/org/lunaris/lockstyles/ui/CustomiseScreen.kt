@@ -304,7 +304,8 @@ private fun CustomiseContent(
                 DepthWallpaperLayer(wallpaper)
                 val infoBottom = ExtraInfoWallpaperLayer(clockBottom?.layoutBottom, wallpaper)
                 AppWidgetWallpaperLayer(infoBottom, clockBottom)
-                IndependentInfoWallpaperLayer(wallpaper, fullScreen)
+                IndependentInfoWallpaperLayer(wallpaper, fullScreen,
+                    small = previewClock.small && (previewDynamic || previewClock.face == 0))
             }
         }
 

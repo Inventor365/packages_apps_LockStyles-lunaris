@@ -584,7 +584,8 @@ fun LockScreenCard(
                         ExtraInfoWallpaperLayer(clockBottom?.layoutBottom, wallpaper)
                         else clockBottom?.layoutBottom
                     AppWidgetWallpaperLayer(infoBottom, clockBottom)
-                    if (showExtraInfo) IndependentInfoWallpaperLayer(wallpaper)
+                    if (showExtraInfo) IndependentInfoWallpaperLayer(wallpaper,
+                        small = clock.small && (dynamicClock || clock.face == 0))
                 }
             }
         }

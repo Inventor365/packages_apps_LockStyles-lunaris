@@ -60,6 +60,8 @@ object Keys {
     val EXTRA_INFO_LAYOUT = Text(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoLayout.LAYOUT, null)
     val EXTRA_INFO_INDEPENDENT = Bool(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout.MODE, false)
     val EXTRA_INFO_FREEFORM = Text(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout.LAYOUT, null)
+    val EXTRA_INFO_SMALL_CLOCK = Bool(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout.SMALL_MODE, false)
+    val EXTRA_INFO_SMALL_FREEFORM = Text(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout.SMALL_LAYOUT, null)
     val EXTRA_INFO_BLUR = Bool(SYSTEM, org.lunaris.extrainfowidgets.ExtraInfoLayout.BLUR, false)
     val EXTRA_INFO_BACKGROUND = Text(SYSTEM, org.lunaris.extrainfowidgets.InfoBackground.SETTING,
         org.lunaris.extrainfowidgets.InfoBackground.AX_BLUR)

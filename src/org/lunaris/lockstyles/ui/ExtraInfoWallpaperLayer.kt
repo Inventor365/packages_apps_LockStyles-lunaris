@@ -88,18 +88,31 @@ internal fun ExtraInfoWallpaperLayer(clockBottom: Float?, wallpaper: GalleryWall
 }
 
 @Composable
-internal fun IndependentInfoWallpaperLayer(wallpaper: GalleryWallpaper, fullScreen: Boolean = false) {
+internal fun IndependentInfoWallpaperLayer(
+    wallpaper: GalleryWallpaper,
+    fullScreen: Boolean = false,
+    small: Boolean = false,
+) {
     val enabled by Keys.EXTRA_INFO_WIDGETS.state()
     val independent by Keys.EXTRA_INFO_INDEPENDENT.state()
     if (!enabled || !independent) return
     val context = LocalContext.current
     val catalog = remember(context) { ExtraInfoCatalog.load(context) }
     val rows by Keys.EXTRA_INFO_LAYOUT.state()
-    var raw by Keys.EXTRA_INFO_FREEFORM.state()
-    val layout =
-        remember(raw, rows, catalog) {
-            ExtraInfoFreeformLayout.parse(raw, catalog, ExtraInfoLayout.parse(rows, catalog))
+    var largeRaw by Keys.EXTRA_INFO_FREEFORM.state()
+    var smallRaw by Keys.EXTRA_INFO_SMALL_FREEFORM.state()
+    val smallEnabled by Keys.EXTRA_INFO_SMALL_CLOCK.state()
+    val useSmall = small && smallEnabled
+    val large =
+        remember(largeRaw, rows, catalog) {
+            ExtraInfoFreeformLayout.parse(largeRaw, catalog, ExtraInfoLayout.parse(rows, catalog))
         }
+    val layout = if (useSmall) remember(smallRaw, large, catalog) {
+        ExtraInfoFreeformLayout.parse(smallRaw, catalog, large)
+    } else large
+    val save: (ExtraInfoFreeformLayout) -> Unit = {
+        if (useSmall) smallRaw = it.encode() else largeRaw = it.encode()
+    }
     var picked by remember { mutableStateOf<String?>(null) }
     var pinchBase by remember { mutableStateOf<Float?>(null) }
     val latest by rememberUpdatedState(layout)
@@ -108,15 +121,15 @@ internal fun IndependentInfoWallpaperLayer(wallpaper: GalleryWallpaper, fullScre
         layout, wallpaper, Modifier.fillMaxSize(),
         selected = if (fullScreen) selected else null,
         onSelected = if (fullScreen) { { id: String -> picked = id } } else null,
-        onEdit = if (fullScreen) { { edited: ExtraInfoFreeformLayout -> raw = edited.encode() } } else null,
+        onEdit = if (fullScreen) { { edited: ExtraInfoFreeformLayout -> save(edited) } } else null,
         onPinchStart = if (fullScreen && selected != null) {
             { pinchBase = latest.widgets.firstOrNull { it.id == selected }?.scale }
         } else null,
         onPinch = if (fullScreen && selected != null) { { factor ->
             val base = pinchBase
             if (base != null) {
-                raw = latest.resize(selected, (base * factor).coerceIn(
-                    ExtraInfoFreeformLayout.MIN_SCALE, ExtraInfoFreeformLayout.MAX_SCALE)).encode()
+                save(latest.resize(selected, (base * factor).coerceIn(
+                    ExtraInfoFreeformLayout.MIN_SCALE, ExtraInfoFreeformLayout.MAX_SCALE)))
             }
         } } else null,
         onPinchEnd = if (fullScreen && selected != null) { { pinchBase = null } } else null,
