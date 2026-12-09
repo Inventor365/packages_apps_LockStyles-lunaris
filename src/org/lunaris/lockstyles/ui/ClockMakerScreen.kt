@@ -26,16 +26,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,8 +71,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -90,6 +98,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,6 +112,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -177,6 +187,9 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
     var editingAod by rememberSaveable(draftKey) { mutableStateOf(false) }
     var fullScreenEditor by rememberSaveable(draftKey) { mutableStateOf(false) }
     var editorHidden by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var editAll by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var editAllSheet by rememberSaveable(draftKey) { mutableStateOf(0.46f) }
+    val sliderFocus = remember(draftKey) { SliderFocus() }
     var pinchBase by remember(draftKey) { mutableStateOf<ClockElement?>(null) }
     var pinchRecorded by remember(draftKey) { mutableStateOf(false) }
     var positioning by remember(draftKey) { mutableStateOf<ClockDesignPositioning?>(null) }
@@ -270,6 +283,7 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
     }
     BackHandler { cancel() }
     BackHandler(enabled = fullScreenEditor) { fullScreenEditor = false }
+    BackHandler(enabled = fullScreenEditor && editAll) { editAll = false }
     ImmersiveEffect(fullScreenEditor)
     LaunchedEffect(clock) {
         delay(300)
@@ -341,6 +355,9 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val layoutSpatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    val offsetSpatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val focusProgress by animateFloatAsState(if (fullScreenEditor && editAll && sliderFocus.active) 1f else 0f,
+        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "clock_maker_slider_focus")
     if (editingAod && layoutSize == null) {
         val selected = design.elements.firstOrNull { it.id == selectedId }
         val fontName = selected?.let { element ->
@@ -415,7 +432,10 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                     ExpressiveIconButton(if (fullScreenEditor) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                         stringResource(if (fullScreenEditor) R.string.clock_maker_editor_split
                             else R.string.clock_maker_editor_fullscreen),
-                        onClick = { fullScreenEditor = true })
+                        onClick = {
+                            editAll = false
+                            fullScreenEditor = true
+                        })
                 }
             }
         }
@@ -430,7 +450,9 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), previewShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
                         LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper, showDepth = true) {
-                            LockScreenWallpaper(wallpaper, Modifier.fillMaxSize())
+                            LockScreenWallpaper(wallpaper, Modifier.fillMaxSize().graphicsLayer {
+                                alpha = 1f - focusProgress
+                            })
                             MakerClockLayer(clock, tuning, wallpaper = wallpaper, selectedId = selectedId, onSelect = { selectedId = it },
                                 onMove = { id, x, y ->
                                     change(design.copy(elements = design.elements.map {
@@ -461,7 +483,9 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                                     }
                                 } },
                                 onPinchEnd = if (!fullScreenEditor) null else { { pinchBase = null } })
-                            DepthWallpaperLayer(wallpaper)
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - focusProgress }) {
+                                DepthWallpaperLayer(wallpaper)
+                            }
                         }
                     }
                 }
@@ -749,21 +773,70 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                     }
                 }
             } else {
+                val sheetMaxHeight = maxHeight
+                val sheetHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+                val sheetDrag = rememberDraggableState { delta ->
+                    editAllSheet = (editAllSheet - delta / sheetHeightPx).coerceIn(0.25f, 0.85f)
+                }
                 Box(Modifier.fillMaxSize()) {
                     preview(Modifier.fillMaxSize())
-                    ExpressiveFloatingToolbar(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                        ExpressiveIconButton(Icons.AutoMirrored.Rounded.Undo,
-                            stringResource(R.string.clock_maker_undo), enabled = undo.isNotEmpty(), onClick = {
-                                undoEdit()
-                            })
-                        ExpressiveIconButton(Icons.AutoMirrored.Rounded.Redo,
-                            stringResource(R.string.clock_maker_redo), enabled = redo.isNotEmpty(), onClick = {
-                                redoEdit()
-                            })
-                        ExpressiveIconButton(Icons.Rounded.FullscreenExit,
-                            stringResource(R.string.clock_maker_editor_split),
-                            primary = true,
-                            onClick = { fullScreenEditor = false })
+                    androidx.compose.animation.AnimatedVisibility(editAll, Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(effects) + slideInVertically(offsetSpatial) { it },
+                        exit = fadeOut(effects) + slideOutVertically(offsetSpatial) { it }) {
+                        CompositionLocalProvider(LocalSliderFocus provides sliderFocus) {
+                            editor(Modifier.height(sheetMaxHeight * editAllSheet)
+                                .sliderFocusMask(sliderFocus) { focusProgress },
+                                Modifier.draggable(sheetDrag, Orientation.Vertical))
+                        }
+                    }
+                    AnimatedContent(
+                        targetState = editAll,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                            .graphicsLayer { alpha = 1f - focusProgress },
+                        transitionSpec = {
+                            (fadeIn(effects) + scaleIn(spatial, initialScale = 0.92f)) togetherWith
+                                (fadeOut(effects) + scaleOut(spatial, targetScale = 0.92f))
+                        },
+                        contentAlignment = Alignment.TopEnd,
+                        label = "clock_maker_fullscreen_toolbar",
+                    ) { editingAll ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (!editingAll) {
+                                ExpressiveFloatingToolbar {
+                                    FilledTonalButton(onClick = { editAll = true },
+                                        shapes = ButtonDefaults.shapes(),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                                        modifier = Modifier.height(56.dp)) {
+                                        Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.clock_maker_edit_all),
+                                            style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                    }
+                                }
+                            }
+                            ExpressiveFloatingToolbar {
+                                ExpressiveIconButton(Icons.AutoMirrored.Rounded.Undo,
+                                    stringResource(R.string.clock_maker_undo), enabled = undo.isNotEmpty(), onClick = {
+                                        undoEdit()
+                                    })
+                                ExpressiveIconButton(Icons.AutoMirrored.Rounded.Redo,
+                                    stringResource(R.string.clock_maker_redo), enabled = redo.isNotEmpty(), onClick = {
+                                        redoEdit()
+                                    })
+                                if (editingAll) {
+                                    ExpressiveIconButton(Icons.Rounded.Check,
+                                        stringResource(R.string.clock_maker_edit_all_done),
+                                        primary = true,
+                                        onClick = { editAll = false })
+                                } else {
+                                    ExpressiveIconButton(Icons.Rounded.FullscreenExit,
+                                        stringResource(R.string.clock_maker_editor_split),
+                                        primary = true,
+                                        onClick = { fullScreenEditor = false })
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -184,7 +184,9 @@ internal fun AdjustableSlider(
     enabled: Boolean = true,
     colors: SliderColors = SliderDefaults.colors(),
     sliderModifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null,
 ) {
+    val sliderInteractions = interactionSource ?: remember { MutableInteractionSource() }
     val current = value.coerceIn(valueRange)
     val step = if (steps > 0) (valueRange.endInclusive - valueRange.start) / (steps + 1)
         else increment
@@ -211,6 +213,7 @@ internal fun AdjustableSlider(
             steps = steps,
             enabled = enabled,
             colors = colors,
+            interactionSource = sliderInteractions,
         )
         FilledTonalIconButton(
             onClick = { onValueChange(increased) },

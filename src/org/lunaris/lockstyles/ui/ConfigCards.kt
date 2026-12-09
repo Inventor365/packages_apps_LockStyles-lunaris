@@ -18,6 +18,7 @@ package org.lunaris.lockstyles.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.settings.ui.components.squishable
 
@@ -202,7 +208,28 @@ internal fun SliderCard(
     onChange: (Int) -> Unit,
 ) {
     val shown = displayValue ?: "$value$unit"
-    Surface(Modifier.fillMaxWidth(), shape = shape, color = cardContainer(dark)) {
+    val focus = LocalSliderFocus.current
+    val interactions = remember { MutableInteractionSource() }
+    val coordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val focusKey = remember { Any() }
+    val dragged by interactions.collectIsDraggedAsState()
+    if (focus != null) {
+        LaunchedEffect(focus, dragged) {
+            if (dragged) focus.focus(focusKey, coordinates.value, shape)
+            else {
+                delay(SLIDER_FOCUS_RELEASE_DELAY)
+                focus.release(focusKey)
+            }
+        }
+        DisposableEffect(focus) { onDispose { focus.release(focusKey) } }
+    }
+    Surface(
+        Modifier.fillMaxWidth().then(
+            if (focus != null) Modifier.onGloballyPositioned { coordinates.value = it } else Modifier
+        ),
+        shape = shape,
+        color = cardContainer(dark),
+    ) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -247,6 +274,7 @@ internal fun SliderCard(
                     stateDescription = shown
                 },
                 colors = SliderDefaults.colors(),
+                interactionSource = interactions,
             )
         }
     }
