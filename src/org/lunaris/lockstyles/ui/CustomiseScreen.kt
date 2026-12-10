@@ -1068,7 +1068,7 @@ internal fun ClockSheet(
         }
         if (clock.face in 1..92 && layoutSize != null) {
             ClockLayoutFontPicker(clock, allowPhotoPicking, onChange)
-        } else if (clock.face in 1..44) {
+        } else if (clock.face in 0..44) {
             Box(Modifier.fillMaxWidth().padding(horizontal = LocalCardInset.current)) {
                 ClockFontPicker()
             }
