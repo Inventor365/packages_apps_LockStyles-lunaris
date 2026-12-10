@@ -303,18 +303,6 @@ class GalleryStore private constructor(private val context: Context) {
 
     fun newId(): String = UUID.randomUUID().toString()
 
-    // Packs added with "Get".
-
-    fun isAdded(pack: String) = prefs.getStringSet(KEY_PACKS, emptySet())!!.contains(pack)
-
-    fun setAdded(pack: String, added: Boolean) {
-        val packs = prefs.getStringSet(KEY_PACKS, emptySet())!!.toMutableSet()
-        if (added) packs += pack else packs -= pack
-        prefs.edit().putStringSet(KEY_PACKS, packs).apply()
-    }
-
-    // What the live wallpaper service draws, per screen.
-
     fun liveWallpaper(lock: Boolean): GalleryWallpaper? =
         prefs.getString(if (lock) KEY_LIVE_LOCK else KEY_LIVE_HOME, null)?.let {
             GalleryWallpaper.fromJson(JSONObject(it))
@@ -427,15 +415,11 @@ class GalleryStore private constructor(private val context: Context) {
         private const val KEY_LOCK_SCREENS = "lock_screens"
         private const val KEY_CURRENT = "current"
         private const val KEY_HIDDEN = "hidden_lock_screens"
-        private const val KEY_PACKS = "packs"
         private const val KEY_LIVE_LOCK = "live_lock"
         private const val KEY_LIVE_HOME = "live_home"
         private const val KEY_SHUFFLE_INDEX = "shuffle_index"
         private const val KEY_SHUFFLE_AT = "shuffle_at"
         private const val KEY_WEB_PHOTO = "web_photo"
-
-        const val PACK_EMOJI = "emoji"
-        const val PACK_KALEIDOSCOPE = "kaleidoscope"
 
         @Volatile private var instance: GalleryStore? = null
 

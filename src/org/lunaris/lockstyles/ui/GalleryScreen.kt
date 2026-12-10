@@ -32,11 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,13 +44,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.GalleryRenderer
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
-import org.lunaris.lockstyles.GalleryWeather
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.settings.ui.components.squishable
 
@@ -78,10 +71,6 @@ fun GalleryScreen(
     isReplacing: Boolean = false,
 ) {
     val context = LocalContext.current
-    var weather by remember { mutableStateOf<GalleryWeather.Snapshot?>(null) }
-    LaunchedEffect(Unit) {
-        weather = withContext(Dispatchers.IO) { GalleryWeather.query(context) }
-    }
     val featuredPhotos = featured.map { GalleryWallpaper(Kind.PHOTO, photos = listOf(it.first)) }
     val featuredShuffle = featured.takeIf { it.size >= 2 }?.let {
         GalleryWallpaper(Kind.SHUFFLE, photos = it.map { p -> p.first })
@@ -200,8 +189,7 @@ fun GalleryScreen(
                     tiles += Tile(null, stringResource(R.string.gallery_allow_photos),
                         onRequestPhotoAccess, Icons.Rounded.Lock)
                 }
-                Section(stringResource(R.string.gallery_featured), null, tiles,
-                    weather, onPick)
+                Section(stringResource(R.string.gallery_featured), null, tiles, onPick)
             }
 
             if (allowPhotoPicking) item {
@@ -209,8 +197,7 @@ fun GalleryScreen(
                     onPickShuffle, Icons.Rounded.Add))
                 featuredShuffle?.let { tiles += Tile(it, stringResource(R.string.gallery_featured)) }
                 Section(stringResource(R.string.gallery_photo_shuffle),
-                    stringResource(R.string.gallery_photo_shuffle_summary), tiles, weather,
-                    onPick)
+                    stringResource(R.string.gallery_photo_shuffle_summary), tiles, onPick)
             }
 
             item {
@@ -218,15 +205,13 @@ fun GalleryScreen(
                     Tile(GalleryWallpaper(Kind.PAPER, it))
                 }
                 Section(stringResource(R.string.gallery_wallwidgy),
-                    stringResource(R.string.gallery_wallwidgy_credit), tiles, weather,
-                    onPick)
+                    stringResource(R.string.gallery_wallwidgy_credit), tiles, onPick)
             }
 
             if (GalleryRenderer.PAPERS.size > GalleryRenderer.PAPER_COLLECTIONS) item {
                 val tiles = (GalleryRenderer.PAPER_COLLECTIONS until GalleryRenderer.PAPERS.size)
                     .map { Tile(GalleryWallpaper(Kind.PAPER, it)) }
-                Section(stringResource(R.string.gallery_lunaris), null, tiles, weather,
-                    onPick)
+                Section(stringResource(R.string.gallery_lunaris), null, tiles, onPick)
             }
 
             item {
@@ -244,21 +229,20 @@ fun GalleryScreen(
                     GalleryWallpaper(Kind.COLOUR, GalleryWallpaper.COLOUR_DEEP,
                         listOf(GalleryRenderer.COLOURS[6])),
                 ).map { Tile(it) }
-                Section(stringResource(R.string.gallery_colour), null, tiles, weather,
-                    onPick)
+                Section(stringResource(R.string.gallery_colour), null, tiles, onPick)
             }
 
             item {
                 Section(stringResource(R.string.gallery_petals), null,
                     (0 until GalleryRenderer.PETAL_VARIANTS).map {
                         Tile(GalleryWallpaper(Kind.PETALS, it))
-                    }, weather, onPick)
+                    }, onPick)
             }
 
             item {
                 Section(stringResource(R.string.gallery_emoji),
                     stringResource(R.string.gallery_emoji_summary),
-                    EMOJI_PRESETS.map { Tile(it) }, weather, onPick)
+                    EMOJI_PRESETS.map { Tile(it) }, onPick)
             }
             item {
                 val tiles = mutableListOf<Tile>()
@@ -272,8 +256,7 @@ fun GalleryScreen(
                 }
                 if (tiles.isNotEmpty()) {
                     Section(stringResource(R.string.gallery_kaleidoscope),
-                        stringResource(R.string.gallery_kaleidoscope_summary), tiles,
-                        weather, onPick)
+                        stringResource(R.string.gallery_kaleidoscope_summary), tiles, onPick)
                 }
             }
         }
@@ -299,7 +282,6 @@ private fun Section(
     title: String,
     summary: String?,
     tiles: List<Tile>,
-    weather: GalleryWeather.Snapshot?,
     onPick: (GalleryWallpaper) -> Unit,
 ) {
     Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -332,7 +314,6 @@ private fun Section(
                         LockScreenCard(
                             wallpaper = tile.wallpaper,
                             clock = TILE_CLOCK,
-                            weather = weather,
                             corner = 28.dp,
                             modifier = Modifier.padding(6.dp).fillMaxWidth().aspectRatio(0.5f),
                         )

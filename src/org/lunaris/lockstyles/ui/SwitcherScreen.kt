@@ -161,15 +161,12 @@ internal fun lockScreenTitle(lockScreen: LockScreen): String =
 
 fun wallpaperLabel(wallpaper: GalleryWallpaper): Int = when (wallpaper.kind) {
     Kind.COLOUR -> R.string.gallery_colour
-    Kind.BUBBLES, Kind.STRIPES, Kind.WAVES -> R.string.gallery_collections
     Kind.PETALS -> R.string.gallery_petals
     Kind.PAPER -> if (GalleryRenderer.isCollectionPaper(wallpaper.variant)) {
         R.string.gallery_wallwidgy
     } else {
         R.string.gallery_lunaris
     }
-    Kind.ASTRONOMY -> R.string.gallery_astronomy
-    Kind.WEATHER -> R.string.gallery_weather
     Kind.EMOJI -> R.string.gallery_emoji
     Kind.KALEIDOSCOPE -> R.string.gallery_kaleidoscope
     Kind.PHOTO -> R.string.gallery_photo

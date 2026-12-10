@@ -9,32 +9,21 @@ import org.lunaris.lockstyles.settings.PresetSettings
 /** Everything needed to draw one gallery wallpaper; kept as JSON in [GalleryStore]. */
 data class GalleryWallpaper(
     val kind: Kind,
-    /** Style within the kind: palette, planet, emoji layout, filter... */
     val variant: Int = 0,
     val colors: List<Int> = emptyList(),
-    /** Photos copied into the app's files, so the wallpaper service can always read them. */
     val photos: List<String> = emptyList(),
     val emojis: String = "",
     val shuffle: Shuffle = Shuffle.ON_LOCK,
-    /** Whether the photo's subject is lifted above the clock (SystemUI depth wallpaper). */
     val depth: Boolean = false,
-    /** A [GalleryEffect] ordinal, for photos. */
-    val effect: Int = 0,
     val interval: Int = DEFAULT_INTERVAL,
 ) {
     enum class Kind(val live: Boolean) {
         COLOUR(false),
-        BUBBLES(true),
-        STRIPES(false),
-        WAVES(true),
         PETALS(false),
-        ASTRONOMY(true),
-        WEATHER(true),
         EMOJI(false),
         KALEIDOSCOPE(false),
         PHOTO(false),
         SHUFFLE(true),
-        /** Bundled images: [GalleryRenderer.PAPERS]. */
         PAPER(false),
         WEB(true),
     }
@@ -47,10 +36,6 @@ data class GalleryWallpaper(
     val intervalMs: Long
         get() = interval.coerceAtLeast(1) * 60_000L
 
-    /** Moves from frame to frame, rather than changing now and then. */
-    val isAnimated: Boolean
-        get() = kind == Kind.BUBBLES || kind == Kind.WEATHER
-
     fun toJson(): JSONObject =
         JSONObject()
             .put("kind", kind.name)
@@ -60,17 +45,9 @@ data class GalleryWallpaper(
             .put("emojis", emojis)
             .put("shuffle", shuffle.name)
             .put("depth", depth)
-            .put("effect", effect)
             .apply { if (shuffles) put("interval", interval) }
 
     companion object {
-        const val ASTRO_EARTH = 0
-        const val ASTRO_EARTH_DETAIL = 1
-        const val ASTRO_MOON = 2
-        const val ASTRO_MOON_DETAIL = 3
-        const val ASTRO_SOLAR = 4
-        const val ASTRO_MARS = 5
-
         const val COLOUR_VIBRANT = 0
         const val COLOUR_TONE = 1
         const val COLOUR_DEEP = 2
@@ -96,7 +73,8 @@ data class GalleryWallpaper(
             val photos = json.optJSONArray("photos") ?: JSONArray()
             val hourly = json.optString("shuffle") == "HOURLY"
             return GalleryWallpaper(
-                kind = Kind.valueOf(json.getString("kind")),
+                kind = runCatching { Kind.valueOf(json.getString("kind")) }
+                    .getOrDefault(Kind.PAPER),
                 variant = json.optInt("variant"),
                 colors = List(colors.length()) { colors.getInt(it) },
                 photos = List(photos.length()) { photos.getString(it) },
@@ -105,7 +83,6 @@ data class GalleryWallpaper(
                     runCatching { Shuffle.valueOf(json.optString("shuffle")) }
                         .getOrDefault(Shuffle.ON_LOCK),
                 depth = json.optBoolean("depth"),
-                effect = json.optInt("effect"),
                 interval = if (hourly) 60 else
                     json.optInt("interval", DEFAULT_INTERVAL).coerceIn(1, 24 * 60),
             )

@@ -149,17 +149,5 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/gallery_wallpaper" />
         </service>
-        <service
-            android:name=".GalleryEffectService"
-            android:label="@string/gallery_effects_wallpaper"
-            android:permission="android.permission.BIND_WALLPAPER"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.wallpaper.WallpaperService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.wallpaper"
-                android:resource="@xml/gallery_wallpaper" />
-        </service>
     </application>
 </manifest>

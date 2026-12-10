@@ -66,28 +66,7 @@ object GalleryApplier {
             Settings.System.putInt(context.contentResolver, DEPTH_ENABLED, 0)
             Settings.System.putInt(context.contentResolver, DEPTH_AUTO_SUBJECT, 0)
             Settings.System.putString(context.contentResolver, DEPTH_SUBJECT, null)
-            if (wallpaper.effect != 0) {
-                // An effect runs from the lock screen into the home screen, so it covers both.
-                store.setLiveWallpaper(lock = false, wallpaper = null)
-                store.setLiveWallpaper(lock = true, wallpaper = wallpaper)
-                if (savedSubject != null) {
-                    depthReady = DepthSubjects.publish(context, savedSubject)
-                } else if (wantsDepth) {
-                    val photo = GalleryRenderer.toBitmap(context, wallpaper, w, h)
-                    try {
-                        // The extractor checks the home wallpaper's live/static state too.
-                        // Effects replace both screens, so stage this photo on both of them.
-                        check(wm.setBitmap(photo, null, true,
-                            WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) != 0)
-                        depthReady = waitForStaticHome(wm) && extractSubject(context)
-                    } finally {
-                        photo.recycle()
-                    }
-                }
-                check(wm.setWallpaperComponentWithFlags(
-                    ComponentName(context, GalleryEffectService::class.java),
-                    WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK))
-            } else if (lockScreen.home == HomeStyle.KEEP) {
+            if (lockScreen.home == HomeStyle.KEEP) {
                 // The user chose Skip: update only the lock screen and leave the
                 // wallpaper already assigned to the home screen untouched.
                 if (wallpaper.kind.live) {
@@ -139,11 +118,8 @@ object GalleryApplier {
             Log.e(TAG, "Could not set the wallpaper", e)
             return Result.FAILED
         }
-        if (wantsDepth && wallpaper.effect == 0) {
+        if (wantsDepth) {
             try {
-                // WallpaperManager changes from a live to a static wallpaper asynchronously. Do
-                // not ask the extractor to inspect the lock wallpaper until that transition is
-                // visible, otherwise it can still select the old live wallpaper's snapshot.
                 depthReady = if (savedSubject != null) DepthSubjects.publish(context, savedSubject)
                     else waitForStaticHome(wm) && extractSubject(context)
             } finally {
@@ -151,9 +127,8 @@ object GalleryApplier {
             }
         }
         Settings.System.putInt(context.contentResolver, DEPTH_ENABLED, if (depthReady) 1 else 0)
-        // Effects are live wallpapers: auto-extraction could replace their still-photo mask.
         Settings.System.putInt(context.contentResolver, DEPTH_AUTO_SUBJECT,
-            if (depthReady && wallpaper.effect == 0 && savedSubject == null) 1 else 0)
+            if (depthReady && savedSubject == null) 1 else 0)
         return if (wantsDepth && !depthReady) Result.DEPTH_FAILED else Result.APPLIED
     }
 

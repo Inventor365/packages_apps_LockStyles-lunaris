@@ -65,14 +65,11 @@
     <string name="gallery_allow_photos">Allow photo access</string>
     <string name="gallery_choose_photos">Choose photos</string>
     <string name="gallery_choose_photo">Choose photo</string>
-    <string name="gallery_collections">Collections</string>
     <string name="gallery_lunaris" translatable="false">Lunaris</string>
     <string name="gallery_wallwidgy" translatable="false">WallWidgy</string>
     <string name="gallery_wallwidgy_credit">Curated by not-ayan · wallwidgy.app</string>
     <string name="gallery_petals">Petals</string>
     <string name="gallery_colour">Colour</string>
-    <string name="gallery_weather">Weather</string>
-    <string name="gallery_astronomy">Astronomy</string>
     <string name="gallery_emoji">Emoji</string>
     <string name="gallery_emoji_summary">Graphic backgrounds that highlight your favourite emoji.</string>
     <string name="gallery_kaleidoscope">Kaleidoscope</string>
@@ -144,31 +141,12 @@
     <string name="gallery_emoji_large">Large</string>
     <string name="gallery_emoji_rings">Rings</string>
     <string name="gallery_emoji_spiral">Spiral</string>
-    <string name="gallery_astro_earth">Earth</string>
-    <string name="gallery_astro_earth_detail">Earth detail</string>
-    <string name="gallery_astro_moon">Moon</string>
-    <string name="gallery_astro_moon_detail">Moon detail</string>
-    <string name="gallery_astro_solar">Solar System</string>
-    <string name="gallery_astro_mars">Mars</string>
     <string name="gallery_home_title">Home screen</string>
     <string name="gallery_home_summary">Use the same wallpaper as a pair, or choose how the home screen looks.</string>
     <string name="gallery_home_pair">Pair</string>
     <string name="gallery_home_blur">Blur</string>
     <string name="gallery_home_gradient">Gradient</string>
     <string name="gallery_home_skip">Skip</string>
-    <string name="gallery_effects_wallpaper">Lock screen photo effects</string>
-    <string name="gallery_effect">Unlock effect</string>
-    <string name="gallery_effect_none">None</string>
-    <string name="gallery_effect_atmosphere">Atmosphere</string>
-    <string name="gallery_effect_atmosphere_reverse">Atmosphere reverse</string>
-    <string name="gallery_effect_glass">Glass</string>
-    <string name="gallery_effect_glass_reverse">Glass reverse</string>
-    <string name="gallery_effect_frosted">Frosted</string>
-    <string name="gallery_effect_frosted_reverse">Frosted reverse</string>
-    <string name="gallery_effect_colour_fill">Colour fill</string>
-    <string name="gallery_effect_colour_fill_reverse">Colour fill reverse</string>
-    <string name="gallery_effect_halftone">Halftone</string>
-    <string name="gallery_effect_halftone_reverse">Halftone reverse</string>
     <string name="gallery_live_wallpaper">Lock screen gallery</string>
     <string name="gallery_live_wallpaper_description">Live wallpapers from the lock screen gallery</string>
     <string name="color_picker_wheel">Color wheel</string>

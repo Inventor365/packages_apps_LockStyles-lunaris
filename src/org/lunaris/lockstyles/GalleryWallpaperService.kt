@@ -5,8 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -17,7 +15,6 @@ import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.GalleryWallpaper.Shuffle
 import java.util.Calendar
 
-/** Draws the gallery's live wallpapers: animated, time-based and photo shuffle. */
 class GalleryWallpaperService : WallpaperService() {
 
     override fun onCreateEngine(): Engine = GalleryEngine()
@@ -28,21 +25,15 @@ class GalleryWallpaperService : WallpaperService() {
         private val store = GalleryStore.get(this@GalleryWallpaperService)
         private val drawFrame = Runnable { draw() }
         private val onStoreChanged: () -> Unit = { handler.post(drawFrame) }
-        private val weatherObserver = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) = refreshWeather()
-        }
         private val screenOffReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                // "On lock": the next photo is waiting the next time the screen comes on.
                 if (!isPreview) maybeAdvanceShuffle(onLock = true)
             }
         }
         private var visible = false
-        private var weather: GalleryWeather.Snapshot? = null
         private var width = 0
         private var height = 0
 
-        /** The lock screen's wallpaper also serves the home screen when they are a pair. */
         private val forLock: Boolean
             get() = (wallpaperFlags and WallpaperManager.FLAG_LOCK) != 0
 
@@ -52,8 +43,6 @@ class GalleryWallpaperService : WallpaperService() {
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             store.addListener(onStoreChanged)
-            contentResolver.registerContentObserver(WEATHER_URI, true, weatherObserver)
-            refreshWeather()
             prefetchWeb()
             registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), null, handler)
         }
@@ -61,7 +50,6 @@ class GalleryWallpaperService : WallpaperService() {
         override fun onDestroy() {
             unregisterReceiver(screenOffReceiver)
             store.removeListener(onStoreChanged)
-            contentResolver.unregisterContentObserver(weatherObserver)
             handler.removeCallbacksAndMessages(null)
             thread.quitSafely()
             super.onDestroy()
@@ -94,13 +82,6 @@ class GalleryWallpaperService : WallpaperService() {
                 handler.post(drawFrame)
             }
             return null
-        }
-
-        private fun refreshWeather() {
-            handler.post {
-                weather = GalleryWeather.query(this@GalleryWallpaperService)
-                draw()
-            }
         }
 
         private fun prefetchWeb() {
@@ -140,31 +121,23 @@ class GalleryWallpaperService : WallpaperService() {
                 Log.w(TAG, "Surface not ready", e)
                 null
             } ?: return
-            val animate: Boolean
             try {
-                animate = GalleryRenderer.draw(this@GalleryWallpaperService, canvas, spec, width,
-                    height, shuffleIndex = store.shuffleIndex, weather = weather)
+                GalleryRenderer.draw(this@GalleryWallpaperService, canvas, spec, width,
+                    height, shuffleIndex = store.shuffleIndex)
             } finally {
                 holder.unlockCanvasAndPost(canvas)
             }
             ClockGlassWallpaperProvider.notifyFrame(this@GalleryWallpaperService)
             if (!visible) return
-            val delay = when {
-                // The bubbles drift slowly enough for 15 fps.
-                animate && spec.kind == Kind.BUBBLES -> 66L
-                animate -> 33L
-                spec.kind == Kind.ASTRONOMY || spec.kind == Kind.WAVES -> 60_000L
-                spec.kind == Kind.WEATHER -> 15 * 60_000L
-                spec.shuffles && spec.shuffle == Shuffle.TIMER -> (spec.intervalMs -
-                    (System.currentTimeMillis() - store.shuffleChangedAt)).coerceIn(1_000L, spec.intervalMs)
-                else -> -1L
+            if (spec.shuffles && spec.shuffle == Shuffle.TIMER) {
+                val delay = (spec.intervalMs - (System.currentTimeMillis() - store.shuffleChangedAt))
+                    .coerceIn(1_000L, spec.intervalMs)
+                handler.postDelayed(drawFrame, delay)
             }
-            if (delay > 0) handler.postDelayed(drawFrame, delay)
         }
     }
 
     companion object {
         private const val TAG = "GalleryWallpaper"
-        private val WEATHER_URI = Uri.parse("content://org.omnirom.omnijaws.provider/weather")
     }
 }

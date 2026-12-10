@@ -36,18 +36,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,9 +53,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -86,11 +81,9 @@ import org.lunaris.clockmaker.ClockViewTransform
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
 import org.lunaris.lockstyles.DepthSubject
-import org.lunaris.lockstyles.GalleryEffect
 import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryRenderer
 import org.lunaris.lockstyles.GalleryWallpaper
-import org.lunaris.lockstyles.GalleryWeather
 import org.lunaris.lockstyles.StockClock
 import org.lunaris.lockstyles.WebShuffle
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
@@ -110,13 +103,11 @@ fun clockVariation(style: ClockStyle): String {
 private val clockTypeface: Typeface by lazy { Typeface.create("google-sans-flex-clock",
     Typeface.NORMAL) }
 
-/** A still of a wallpaper, drawn off the main thread at the size it is shown. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WallpaperImage(
     wallpaper: GalleryWallpaper,
     modifier: Modifier = Modifier,
-    weather: GalleryWeather.Snapshot? = null,
 ) {
     val drawn = if (wallpaper.kind == GalleryWallpaper.Kind.WEB) {
         wallpaper.copy(kind = GalleryWallpaper.Kind.PHOTO, variant = 0,
@@ -127,14 +118,11 @@ fun WallpaperImage(
         val context = LocalContext.current
         val w = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
         val h = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
-        // The last one stays up until the next is drawn, so switching crossfades rather than
-        // flashing empty, e.g. while scrolling through variants.
         var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(drawn, w, h, weather) {
+        LaunchedEffect(drawn, w, h) {
             bitmap = withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-                    GalleryRenderer.draw(context, android.graphics.Canvas(it), drawn, w, h,
-                        weather = weather)
+                    GalleryRenderer.draw(context, android.graphics.Canvas(it), drawn, w, h)
                 }
             }
         }
@@ -152,7 +140,6 @@ internal fun LockScreenWallpaper(
     wallpaper: GalleryWallpaper,
     modifier: Modifier = Modifier,
     live: Boolean = true,
-    weather: GalleryWeather.Snapshot? = null,
 ) {
     val geometry = CustomClocks.geometry(LocalContext.current)
     val spatialScale = depthPreviewScale(wallpaper)
@@ -166,8 +153,8 @@ internal fun LockScreenWallpaper(
         }
         if (spatialBackground != null) {
             DepthWallpaperBackground(background)
-        } else if (live) LiveWallpaper(wallpaper, background, weather)
-        else WallpaperImage(wallpaper, background, weather)
+        } else if (live) LiveWallpaper(wallpaper, background)
+        else WallpaperImage(wallpaper, background)
         if (geometry.wallpaperDimAmount > 0f) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = geometry.wallpaperDimAmount)))
         }
@@ -184,7 +171,7 @@ internal fun lockScreenWallpaperBitmap(context: Context, wallpaper: GalleryWallp
             geometry.wallpaperPivotX * width / geometry.screenWidth,
             geometry.wallpaperPivotY * height / geometry.screenHeight)
         GalleryRenderer.draw(context, canvas, wallpaper, width, height,
-            shuffleIndex = GalleryStore.get(context).shuffleIndex, weather = GalleryWeather.query(context))
+            shuffleIndex = GalleryStore.get(context).shuffleIndex)
         canvas.restore()
         canvas.drawColor(android.graphics.Color.argb((geometry.wallpaperDimAmount * 255f).toInt(), 0, 0, 0))
         canvas.drawColor(geometry.wallpaperScrimColor)
@@ -214,9 +201,7 @@ internal object ClockGlassCache {
     @Synchronized fun put(key: GlassKey, glass: ClockGlass) { entries[key] = glass }
 }
 
-private val MOVING_WALLPAPERS = setOf(GalleryWallpaper.Kind.BUBBLES, GalleryWallpaper.Kind.SHUFFLE,
-    GalleryWallpaper.Kind.WEB,
-    GalleryWallpaper.Kind.ASTRONOMY, GalleryWallpaper.Kind.WAVES, GalleryWallpaper.Kind.WEATHER)
+private val MOVING_WALLPAPERS = setOf(GalleryWallpaper.Kind.SHUFFLE, GalleryWallpaper.Kind.WEB)
 
 private const val GLASS_SOURCE_WIDTH = 540
 
@@ -227,22 +212,13 @@ internal fun rememberClockGlass(wallpaper: GalleryWallpaper?, enabled: Boolean,
     val geometry = CustomClocks.geometry(context, homeScreen)
     val width = geometry.screenWidth
     val height = geometry.screenHeight
-    val frames by ClockGlassPreviewFrames.frames.collectAsState()
-    val effectFrame = frames[wallpaper]
-    DisposableEffect(wallpaper, enabled) {
-        if (enabled && wallpaper != null && wallpaper.effect != 0) ClockGlassPreviewFrames.register(wallpaper)
-        onDispose {
-            if (enabled && wallpaper != null && wallpaper.effect != 0) ClockGlassPreviewFrames.unregister(wallpaper)
-        }
-    }
     val moving = wallpaper != null && wallpaper.kind in MOVING_WALLPAPERS
     val radii = blurRadii.map { it.coerceIn(0, 120) }.distinct().sorted()
-    val cacheKey = if (enabled && wallpaper != null && wallpaper.effect == 0 && !moving)
+    val cacheKey = if (enabled && wallpaper != null && !moving)
         GlassKey(wallpaper, radii, width, height) else null
-    // A new wallpaper or material must not keep the previous request's glass.
     return key(wallpaper, enabled, width, height, radii) {
         val background by produceState<ClockGlass?>(cacheKey?.let { ClockGlassCache.get(it) },
-            wallpaper, enabled, width, height, blurRadii, effectFrame) {
+            wallpaper, enabled, width, height, blurRadii) {
             if (!enabled || wallpaper == null) {
                 value = null
                 return@produceState
@@ -254,13 +230,10 @@ internal fun rememberClockGlass(wallpaper: GalleryWallpaper?, enabled: Boolean,
             do {
                 val result = withContext(Dispatchers.Default) {
                     runCatching {
-                        val bitmap = if (wallpaper.effect != 0) effectFrame ?: return@runCatching null
-                            else {
-                                val w = minOf(width, GLASS_SOURCE_WIDTH)
-                                GalleryRenderer.toBitmap(context, wallpaper, w,
-                                    (height * w.toLong() / width).toInt().coerceAtLeast(1),
-                                    shuffleIndex = GalleryStore.get(context).shuffleIndex)
-                            }
+                        val w = minOf(width, GLASS_SOURCE_WIDTH)
+                        val bitmap = GalleryRenderer.toBitmap(context, wallpaper, w,
+                            (height * w.toLong() / width).toInt().coerceAtLeast(1),
+                            shuffleIndex = GalleryStore.get(context).shuffleIndex)
                         ClockGlass.prepare(bitmap, radii.toIntArray(), width, height)
                     }.getOrNull()
                 }
@@ -287,42 +260,18 @@ internal fun holdPreview(wanted: Boolean, ready: Boolean, source: Any?): Boolean
     return wanted && !ready && !gaveUp
 }
 
-/** A wallpaper drawn every frame, for kinds that move. */
 @Composable
 fun LiveWallpaper(
     wallpaper: GalleryWallpaper,
     modifier: Modifier = Modifier,
-    weather: GalleryWeather.Snapshot? = null,
     shuffleIndex: Int = 0,
 ) {
-    val effect = GalleryEffect.of(wallpaper.effect)
-    val photo = wallpaper.photos.firstOrNull()
-    if (effect != GalleryEffect.NONE && photo != null) {
-        EffectPreview(photo, effect, modifier, wallpaper)
-        return
-    }
-    if (!wallpaper.kind.live || wallpaper.kind == GalleryWallpaper.Kind.SHUFFLE ||
-            wallpaper.kind == GalleryWallpaper.Kind.WEB ||
-            wallpaper.kind == GalleryWallpaper.Kind.ASTRONOMY) {
-        val shown = if (wallpaper.kind == GalleryWallpaper.Kind.SHUFFLE) {
-            wallpaper.copy(kind = GalleryWallpaper.Kind.PHOTO, variant = 0,
-                photos = listOfNotNull(wallpaper.photos.getOrNull(
-                    Math.floorMod(shuffleIndex, wallpaper.photos.size.coerceAtLeast(1)))))
-        } else wallpaper
-        WallpaperImage(shown, modifier, weather)
-        return
-    }
-    val context = LocalContext.current
-    var time by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(wallpaper) {
-        while (true) withFrameMillis { time = System.currentTimeMillis() }
-    }
-    androidx.compose.foundation.Canvas(modifier) {
-        drawIntoCanvas {
-            GalleryRenderer.draw(context, it.nativeCanvas, wallpaper, size.width.toInt(),
-                size.height.toInt(), time, weather = weather)
-        }
-    }
+    val shown = if (wallpaper.kind == GalleryWallpaper.Kind.SHUFFLE) {
+        wallpaper.copy(kind = GalleryWallpaper.Kind.PHOTO, variant = 0,
+            photos = listOfNotNull(wallpaper.photos.getOrNull(
+                Math.floorMod(shuffleIndex, wallpaper.photos.size.coerceAtLeast(1)))))
+    } else wallpaper
+    WallpaperImage(shown, modifier)
 }
 
 @Composable
@@ -554,7 +503,6 @@ fun LockScreenCard(
     live: Boolean = false,
     fixedTime: Boolean = true,
     corner: Dp = 24.dp,
-    weather: GalleryWeather.Snapshot? = null,
     showExtraInfo: Boolean = true,
     extraInfo: ExtraInfoSettings = ExtraInfoSettings(),
     dynamicClock: Boolean = false,
@@ -574,7 +522,7 @@ fun LockScreenCard(
         LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper,
             depthSubject = depthSubject, showDepth = true) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                LockScreenWallpaper(wallpaper, Modifier.fillMaxSize(), live && wallpaper.isAnimated, weather)
+                LockScreenWallpaper(wallpaper, Modifier.fillMaxSize(), live = false)
                 if (clock.face > 0 || dynamicClock) {
                     CustomClockLayer(clock, wallpaper = wallpaper, onBottomChanged = { clockBottom = it })
                 } else {

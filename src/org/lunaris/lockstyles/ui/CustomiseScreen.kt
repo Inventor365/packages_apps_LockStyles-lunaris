@@ -113,7 +113,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -156,7 +155,6 @@ import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.GalleryWallpaper.Shuffle
-import org.lunaris.lockstyles.GalleryWeather
 import org.lunaris.lockstyles.HomeStyle
 import org.lunaris.lockstyles.HomeClockLayout
 import org.lunaris.lockstyles.LockScreen
@@ -238,7 +236,7 @@ private fun CustomiseContent(
     val editClockLabel = stringResource(R.string.gallery_clock)
     var wallpaper by rememberSaveable(initial.id, stateSaver = wallpaperSaver) {
         val liveDepth = isCurrent && initial.wallpaper.supportsDepth && Keys.DEPTH.read(context)
-        mutableStateOf(initial.wallpaper.copy(effect = 0, depth = initial.wallpaper.depth || liveDepth))
+        mutableStateOf(initial.wallpaper.copy(depth = initial.wallpaper.depth || liveDepth))
     }
     var draftSubjectJson by rememberSaveable(initial.id) {
         mutableStateOf(initial.depthSubject?.toJson()?.toString())
@@ -292,7 +290,6 @@ private fun CustomiseContent(
     androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { panelOpen = false }
     ImmersiveEffect(fullScreen)
     var askHome by remember { mutableStateOf(false) }
-    var weather by remember { mutableStateOf<GalleryWeather.Snapshot?>(null) }
     var clockBottom by remember(clock.face, clock.small) { mutableStateOf<ClockPreviewBounds?>(null) }
     if (showDynamicClock) {
         DynamicClockScreen(dynamicClock, wallpaper, initial.id, allowPhotoPicking,
@@ -315,9 +312,6 @@ private fun CustomiseContent(
                 showMaker = false
             }, dynamicClock = dynamicClock)
         return
-    }
-    LaunchedEffect(Unit) {
-        weather = withContext(Dispatchers.IO) { GalleryWeather.query(context) }
     }
     val appear = remember { Animatable(0f) }
     val appearSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -343,7 +337,6 @@ private fun CustomiseContent(
                 LockScreenWallpaper(
                     wallpaper,
                     Modifier.fillMaxSize().graphicsLayer { alpha = 1f - aodProgress },
-                    weather = weather,
                 )
                 val onLight = rememberTopLight(wallpaper)
                 val previewDynamic = dynamicClock.enabled && !(panelOpen && tab == CustomizerTab.CLOCK)
@@ -545,7 +538,7 @@ private fun CustomiseContent(
                                 onChangeWallpaper { selected ->
                                     val next = if (selected.kind == wallpaper.kind && selected.photos.isNotEmpty()) {
                                         wallpaper.copy(photos = selected.photos)
-                                    } else selected.copy(effect = 0)
+                                    } else selected
                                     if (DepthSubject.key(next) != DepthSubject.key(wallpaper)) {
                                         depthSubjectCleared = false
                                     }
@@ -665,20 +658,6 @@ private fun CustomiseContent(
 private fun Pill(text: String, primary: Boolean, onClick: () -> Unit) {
     ExpressiveButton(text, onClick, primary = primary,
         icon = if (primary) Icons.Rounded.Check else null)
-}
-
-@Composable
-private fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.width(104.dp)) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, Modifier.size(24.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                minLines = 2)
-        }
-    }
 }
 
 @Composable
@@ -818,24 +797,7 @@ private fun KindControls(wallpaper: GalleryWallpaper, onChange: (GalleryWallpape
             Kind.KALEIDOSCOPE -> Chips(listOf("6", "8", "12"), wallpaper.variant) {
                 onChange(wallpaper.copy(variant = it))
             }
-            Kind.ASTRONOMY -> Chips(listOf(stringResource(R.string.gallery_astro_earth),
-                stringResource(R.string.gallery_astro_earth_detail),
-                stringResource(R.string.gallery_astro_moon),
-                stringResource(R.string.gallery_astro_moon_detail),
-                stringResource(R.string.gallery_astro_solar),
-                stringResource(R.string.gallery_astro_mars)), wallpaper.variant) {
-                onChange(wallpaper.copy(variant = it))
-            }
-            Kind.BUBBLES, Kind.STRIPES, Kind.WAVES, Kind.PETALS -> {
-                val count = when (wallpaper.kind) {
-                    Kind.BUBBLES -> GalleryRenderer.BUBBLE_VARIANTS
-                    Kind.STRIPES -> GalleryRenderer.STRIPE_VARIANTS
-                    Kind.WAVES -> GalleryRenderer.WAVE_VARIANTS
-                    else -> GalleryRenderer.PETAL_VARIANTS
-                }
-                VariantStrip(wallpaper, (0 until count).toList(), onChange)
-            }
-            Kind.WEATHER -> {}
+            Kind.PETALS -> VariantStrip(wallpaper, (0 until GalleryRenderer.PETAL_VARIANTS).toList(), onChange)
             Kind.PAPER -> {
                 val collection = GalleryRenderer.isCollectionPaper(wallpaper.variant)
                 val variants =
