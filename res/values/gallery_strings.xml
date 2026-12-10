@@ -187,4 +187,14 @@
     <string name="aod_avatar_preview">AOD avatar preview</string>
     <string name="aod_avatar_summary">Your avatar appears while Always-On Display is active. These settings apply to all lock screen styles.</string>
     <string name="aod_avatar_save_failed">Could not save the avatar. Try another image.</string>
+    <string name="gallery_preview_aod">Always-on display preview</string>
+    <string name="gallery_preview_notifications">Sample notifications</string>
+    <string name="gallery_preview_notif_first_app">Messages</string>
+    <string name="gallery_preview_notif_first_title">Alex</string>
+    <string name="gallery_preview_notif_first_body">Are we still on for coffee later?</string>
+    <string name="gallery_preview_notif_first_time">now</string>
+    <string name="gallery_preview_notif_second_app">Calendar</string>
+    <string name="gallery_preview_notif_second_title">Design sync</string>
+    <string name="gallery_preview_notif_second_body">Starts in 15 min · Room 4B</string>
+    <string name="gallery_preview_notif_second_time">2m</string>
 </resources>

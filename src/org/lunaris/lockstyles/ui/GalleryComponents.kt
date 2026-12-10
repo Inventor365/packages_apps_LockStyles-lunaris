@@ -8,6 +8,9 @@ import android.graphics.Typeface
 import android.text.format.DateFormat
 import android.view.View
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -433,6 +436,7 @@ fun CustomClockLayer(
     onBottomChanged: ((ClockPreviewBounds) -> Unit)? = null,
     wallpaper: GalleryWallpaper? = null,
     homeScreen: Boolean = false,
+    dozing: Boolean = false,
 ) {
     val context = LocalContext.current
     val fallbackTuning = remember { CustomClocks.Tuning.load(context) }
@@ -440,9 +444,18 @@ fun CustomClockLayer(
     val geometry = CustomClocks.geometry(context, homeScreen)
     if (style.face == ClockDesign.STYLE) {
         MakerClockLayer(style, currentTuning, modifier, wallpaper = wallpaper,
-            onBottomChanged = onBottomChanged, homeScreen = homeScreen)
+            dozing = dozing, onBottomChanged = onBottomChanged, homeScreen = homeScreen)
         return
     }
+    val aodProgress by animateFloatAsState(
+        targetValue = if (dozing) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (dozing) ClockViewTransform.AOD_ANIM_OUT_MS.toInt()
+            else ClockViewTransform.AOD_ANIM_IN_MS.toInt(),
+            easing = FastOutSlowInEasing,
+        ),
+        label = "custom_clock_aod",
+    )
     val configuration = LocalConfiguration.current
     val frame = remember(currentTuning, style.face, homeScreen, configuration, geometry) {
         CustomClocks.frame(context, currentTuning, style.face, homeScreen)
@@ -507,15 +520,15 @@ fun CustomClockLayer(
                 .size(with(density) { (bitmap.width * k).toDp() },
                     with(density) { (bitmap.height * k).toDp() })
                 .graphicsLayer {
+                    val renderScale = ClockViewTransform.renderScale(frame.scale, aodProgress, currentTuning.aodAnimation)
+                    val tiltFactor = 1f - aodProgress
                     transformOrigin = TransformOrigin.Center
-                    scaleX = frame.scale
-                    scaleY = frame.scale
-                    alpha = frame.alpha
-                    rotationX = currentTuning.previewTiltX(homeScreen).coerceIn(-75, 75).toFloat()
-                    rotationY = currentTuning.previewTiltY(homeScreen).coerceIn(-75, 75).toFloat()
+                    scaleX = renderScale
+                    scaleY = renderScale
+                    alpha = ClockViewTransform.alpha(currentTuning.opacity, aodProgress)
+                    rotationX = currentTuning.previewTiltX(homeScreen).coerceIn(-75, 75) * tiltFactor
+                    rotationY = currentTuning.previewTiltY(homeScreen).coerceIn(-75, 75) * tiltFactor
                     rotationZ = currentTuning.rotation.coerceIn(-180, 180).toFloat()
-                    // View.setCameraDistance divides by densityDpi; Compose passes directly
-                    // to RenderNode. Match SystemUI's conversion before shrinking the preview.
                     cameraDistance = ClockViewTransform.cameraDistance(frame.width,
                         bitmap.height - shadowPadding * 2, metrics.density) / metrics.densityDpi * k
                 },
