@@ -52,7 +52,10 @@ class LockScreenArchive(private val context: Context) {
 
     fun exportTo(uri: Uri, lockScreen: LockScreen, checkActive: () -> Unit = {}) {
         checkActive()
-        val source = if (lockScreen.id == store.currentId) store.withDeviceSettings(lockScreen) else lockScreen
+        val source = if (lockScreen.id == store.currentId) {
+            store.syncCurrentSettings()
+            store.lockScreens.firstOrNull { it.id == lockScreen.id } ?: store.withDeviceSettings(lockScreen)
+        } else lockScreen
         val screen = source.copy(clock = source.clock.copy(tuning = source.clock.tuning ?: CustomClocks.Tuning.load(context)))
         val styles = screen.clockStyles()
         val clockAssets = clockArchive.assets(

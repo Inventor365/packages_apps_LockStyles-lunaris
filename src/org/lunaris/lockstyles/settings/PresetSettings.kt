@@ -25,6 +25,8 @@ data class PresetSettings(private val values: Map<String, String?> = emptyMap())
 
     fun mergedWith(changes: PresetSettings) = PresetSettings(values + changes.values)
 
+    fun int(setting: LockSetting.Num): Int? = values[setting.key]?.toIntOrNull()
+
     private class Entry(val setting: LockSetting<*>, val sanitize: (String) -> String?)
 
     companion object {

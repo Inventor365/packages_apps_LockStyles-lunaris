@@ -63,6 +63,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
+import org.lunaris.lockstyles.DepthSubject
+import org.lunaris.lockstyles.DepthSubjects
 import org.lunaris.clockmaker.DynamicClockSettings
 import org.lunaris.lockstyles.DynamicClockConfiguration
 import org.lunaris.lockstyles.DynamicClocks
@@ -75,9 +77,12 @@ import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.Shortcuts
 import org.lunaris.lockstyles.StockClock
+import org.lunaris.lockstyles.wantsDepth
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.Keys
 import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.ui.LockStylesTheme
+import java.io.File
 
 /**
  * iOS-style lock screens: a switcher of saved lock screens, a gallery to add new ones and a
@@ -372,7 +377,8 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             version = version,
                             zoomIn = current.zoomIn,
                             onApply = { lockScreen ->
-                                apply(lockScreen, closeWhenApplied = request.fromLockScreen,
+                                apply(lockScreen, fromSwitcher = true,
+                                    closeWhenApplied = request.fromLockScreen,
                                     onFinished = { version++ })
                             },
                             onCustomise = { screen = Screen.Customise(it, isNew = false) },
@@ -407,17 +413,20 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                     wallpaperPicker = onPick
                                 }
                             },
-                            onDone = { lockScreen, tuning ->
+                            onDone = { lockScreen, tuning, depthSubjectCleared ->
                                 val updateWallpaper = current.isNew ||
                                     lockScreen.id != store.currentId ||
                                     lockScreen.wallpaper != current.lockScreen.wallpaper ||
-                                    lockScreen.home != current.lockScreen.home
+                                    lockScreen.home != current.lockScreen.home ||
+                                    lockScreen.depthSubject != current.lockScreen.depthSubject ||
+                                    depthSubjectCleared
                                 val before = current.lockScreen.clock.copy(tuning = current.lockScreen.clock.tuning
                                     ?: CustomClocks.Tuning.load(this@LockScreenGalleryActivity))
                                 val after = lockScreen.clock.copy(tuning = tuning)
                                 val updateBaseClock = current.isNew || lockScreen.id != store.currentId || before != after
                                 apply(lockScreen, tuning, updateWallpaper, updateBaseClock = updateBaseClock,
-                                    closeWhenApplied = request.fromLockScreen) {
+                                    closeWhenApplied = request.fromLockScreen,
+                                    depthSubjectCleared = depthSubjectCleared) {
                                     version++
                                     screen = Screen.Switcher(zoomIn = true)
                                 }
@@ -558,41 +567,111 @@ class LockScreenGalleryActivity : ComponentActivity() {
     private fun apply(lockScreen: LockScreen, tuning: CustomClocks.Tuning? = null,
             updateWallpaper: Boolean = true, closeWhenApplied: Boolean = launchRequest.fromLockScreen,
             updateBaseClock: Boolean = true,
+            fromSwitcher: Boolean = false,
+            depthSubjectCleared: Boolean = false,
             onFinished: () -> Unit = {},
             onApplied: () -> Unit = {}) {
         if (applying) return
         applying = true
         val generation = launchRequest.generation
         val store = GalleryStore.get(this)
-        store.retainImportedPhotos(lockScreen.wallpaper.photos)
+        val retained = (lockScreen.wallpaper.photos + listOfNotNull(lockScreen.depthSubject?.path)).toMutableList()
+        store.retainImportedPhotos(retained)
         lifecycleScope.launch {
             try {
-                if (updateWallpaper && lockScreen.wallpaper.depth && withContext(Dispatchers.IO) {
-                        lockScreen.depthSubject?.matches(this@LockScreenGalleryActivity, lockScreen.wallpaper) != true
-                    }) {
-                    Toast.makeText(this@LockScreenGalleryActivity,
-                        R.string.depthwall_extracting_toast, Toast.LENGTH_LONG).show()
-                }
                 val result = withContext(NonCancellable) {
                     applyMutex.withLock {
-                        val wasCurrent = withContext(Dispatchers.IO) {
+                        val (wasCurrent, target, needsWallpaperApply) = withContext(Dispatchers.IO) {
                             store.syncCurrentSettings()
-                            lockScreen.id == store.currentId
+                            val isCurrent = lockScreen.id == store.currentId
+                            val stored = store.lockScreens.firstOrNull { it.id == lockScreen.id }
+                            val resolved = if (fromSwitcher) {
+                                stored ?: lockScreen
+                            } else {
+                                val sameWallpaper = stored != null &&
+                                    DepthSubject.key(lockScreen.wallpaper) == DepthSubject.key(stored.wallpaper)
+                                val subject = when {
+                                    depthSubjectCleared -> null
+                                    isCurrent && sameWallpaper && lockScreen.wallpaper.wantsDepth -> {
+                                        val base = lockScreen.depthSubject?.takeIf {
+                                            it.matchesWallpaper(this@LockScreenGalleryActivity, lockScreen.wallpaper)
+                                        } ?: stored.depthSubject
+                                        val captured = store.captureSubjectFor(lockScreen.wallpaper, base)
+                                        if (captured != null && captured.path != base?.path) {
+                                            retained += captured.path
+                                        }
+                                        captured
+                                    }
+                                    lockScreen.depthSubject?.matchesWallpaper(
+                                        this@LockScreenGalleryActivity, lockScreen.wallpaper) == true ->
+                                        lockScreen.depthSubject
+                                    stored?.depthSubject?.matchesWallpaper(
+                                        this@LockScreenGalleryActivity, lockScreen.wallpaper) == true ->
+                                        stored.depthSubject
+                                    else -> null
+                                }
+                                lockScreen.copy(depthSubject = subject)
+                            }
+                            val shouldApplyWallpaper = if (!updateWallpaper) {
+                                false
+                            } else if (!fromSwitcher && isCurrent && stored != null &&
+                                    resolved.home == stored.home &&
+                                    resolved.wallpaper.copy(depth = stored.wallpaper.depth) == stored.wallpaper) {
+                                val liveDepth = Keys.DEPTH.read(this@LockScreenGalleryActivity)
+                                val livePath = Keys.DEPTH_SUBJECT.read(this@LockScreenGalleryActivity)
+                                if (resolved.wallpaper.wantsDepth) {
+                                    val liveMatches = liveDepth && (
+                                        (depthSubjectCleared && livePath.isNullOrEmpty()) ||
+                                            (!livePath.isNullOrEmpty() && (resolved.depthSubject == null ||
+                                                DepthSubjects.isPublishedFor(livePath, resolved.depthSubject) ||
+                                                resolved.depthSubject.matchesSource(File(livePath))))
+                                    )
+                                    if (liveMatches) {
+                                        false
+                                    } else if (resolved.depthSubject?.matches(
+                                            this@LockScreenGalleryActivity, resolved.wallpaper) == true &&
+                                            DepthSubjects.publish(this@LockScreenGalleryActivity, resolved.depthSubject)) {
+                                        Keys.DEPTH.write(this@LockScreenGalleryActivity, true)
+                                        Keys.DEPTH_AUTO_SUBJECT.write(this@LockScreenGalleryActivity, false)
+                                        false
+                                    } else {
+                                        true
+                                    }
+                                } else {
+                                    if (liveDepth || !livePath.isNullOrEmpty()) {
+                                        Keys.DEPTH.write(this@LockScreenGalleryActivity, false)
+                                        Keys.DEPTH_AUTO_SUBJECT.write(this@LockScreenGalleryActivity, false)
+                                        Keys.DEPTH_SUBJECT.write(this@LockScreenGalleryActivity, null)
+                                    }
+                                    false
+                                }
+                            } else {
+                                true
+                            }
+                            Triple(isCurrent, resolved, shouldApplyWallpaper)
                         }
-                        val applied = if (updateWallpaper) {
+                        if (needsWallpaperApply && target.wallpaper.wantsDepth && withContext(Dispatchers.IO) {
+                                target.depthSubject?.matches(this@LockScreenGalleryActivity, target.wallpaper) != true
+                            }) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@LockScreenGalleryActivity,
+                                    R.string.depthwall_extracting_toast, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        val applied = if (needsWallpaperApply) {
                             withContext(Dispatchers.IO) {
-                                GalleryApplier.apply(this@LockScreenGalleryActivity, lockScreen)
+                                GalleryApplier.apply(this@LockScreenGalleryActivity, target)
                             }
                         } else GalleryApplier.Result.APPLIED
                         if (applied != GalleryApplier.Result.FAILED) {
-                            applyClock(lockScreen.clock, tuning ?: lockScreen.clock.tuning, lockScreen.dynamicClock, updateBaseClock)
+                            applyClock(target.clock, tuning ?: target.clock.tuning, target.dynamicClock, updateBaseClock)
                             withContext(Dispatchers.IO) {
-                                lockScreen.extraInfo.apply(this@LockScreenGalleryActivity)
+                                target.extraInfo.apply(this@LockScreenGalleryActivity)
                                 val saved = if (wasCurrent) {
-                                    lockScreen.copy(settings = PresetSettings.load(this@LockScreenGalleryActivity))
+                                    target.copy(settings = PresetSettings.load(this@LockScreenGalleryActivity))
                                 } else {
-                                    lockScreen.settings?.apply(this@LockScreenGalleryActivity)
-                                    lockScreen
+                                    target.settings?.apply(this@LockScreenGalleryActivity)
+                                    target
                                 }
                                 store.save(saved, makeCurrent = true)
                                 store.captureDepthSubject()
@@ -630,7 +709,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     Toast.LENGTH_LONG).show()
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    store.discardImportedPhotos(lockScreen.wallpaper.photos)
+                    store.discardImportedPhotos(retained)
                 }
                 applying = false
                 if (generation == launchRequest.generation) onFinished()
@@ -693,7 +772,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
             val path = store.importBitmap(bitmap) ?: return
             try {
                 store.saveInitial(LockScreen(store.newId(),
-                    GalleryWallpaper(Kind.PHOTO, photos = listOf(path)),
+                    GalleryWallpaper(Kind.PHOTO, photos = listOf(path), depth = Keys.DEPTH.read(this)),
                     clock = CustomClocks.appliedStyle(this, ClockStyle()),
                     dynamicClock = DynamicClocks.load(this),
                     extraInfo = ExtraInfoSettings.load(this)))

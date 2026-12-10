@@ -12,32 +12,65 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.lunaris.lockstyles.settings.Keys
 import java.io.File
+import java.util.UUID
 
-data class DepthSubject(val path: String, val source: String?, val wallpaper: String) {
+data class DepthSubject(
+    val path: String,
+    val source: String?,
+    val wallpaper: String,
+    val sourceModified: Long = 0L,
+    val sourceLength: Long = 0L,
+) {
 
     fun file(context: Context): File? = File(path).takeIf {
         it.parentFile == File(context.filesDir, "gallery") && it.isFile && it.length() > 0
     }
 
+    fun matchesWallpaper(context: Context, wallpaper: GalleryWallpaper): Boolean =
+        wallpaper.supportsDepth && this.wallpaper == key(wallpaper) && file(context) != null
+
     fun matches(context: Context, wallpaper: GalleryWallpaper): Boolean =
-        wallpaper.wantsDepth && this.wallpaper == key(wallpaper) && file(context) != null
+        wallpaper.wantsDepth && matchesWallpaper(context, wallpaper)
+
+    fun matchesSource(file: File): Boolean {
+        if (source != file.absolutePath || !file.isFile) return false
+        if (sourceModified == 0L && sourceLength == 0L) return true
+        return file.lastModified() == sourceModified && file.length() == sourceLength
+    }
 
     fun toJson(): JSONObject = JSONObject()
         .put("path", path)
         .put("source", source ?: JSONObject.NULL)
         .put("wallpaper", wallpaper)
+        .apply {
+            if (sourceModified != 0L) put("source_modified", sourceModified)
+            if (sourceLength != 0L) put("source_length", sourceLength)
+        }
 
     companion object {
-        fun key(wallpaper: GalleryWallpaper): String = JSONObject()
-            .put("variant", wallpaper.variant)
-            .put("photos", JSONArray(wallpaper.photos))
-            .toString()
+        fun key(wallpaper: GalleryWallpaper): String =
+            if (wallpaper.kind == GalleryWallpaper.Kind.PHOTO) {
+                JSONObject()
+                    .put("variant", wallpaper.variant)
+                    .put("photos", JSONArray(wallpaper.photos))
+                    .toString()
+            } else {
+                JSONObject()
+                    .put("kind", wallpaper.kind.name)
+                    .put("variant", wallpaper.variant)
+                    .put("colors", JSONArray(wallpaper.colors))
+                    .put("photos", JSONArray(wallpaper.photos))
+                    .put("emojis", wallpaper.emojis)
+                    .toString()
+            }
 
         fun fromJson(json: JSONObject): DepthSubject? = runCatching {
             DepthSubject(
                 path = json.getString("path"),
                 source = if (json.isNull("source")) null else json.optString("source").ifEmpty { null },
                 wallpaper = json.getString("wallpaper"),
+                sourceModified = json.optLong("source_modified", 0L),
+                sourceLength = json.optLong("source_length", 0L),
             )
         }.getOrNull()
     }
@@ -56,11 +89,18 @@ object DepthSubjects {
 
     fun publishedName(subject: DepthSubject) = "${PREFIX}_${File(subject.path).name}"
 
+    fun isPublishedFor(path: String, subject: DepthSubject): Boolean {
+        val name = File(path).name
+        val subjectFile = File(subject.path).name
+        return name == "${PREFIX}_$subjectFile" ||
+            (name.startsWith("${PREFIX}_") && name.endsWith("_$subjectFile"))
+    }
+
     fun publish(context: Context, subject: DepthSubject): Boolean = runCatching {
         val source = requireNotNull(subject.file(context))
         val dir = File(Environment.getExternalStorageDirectory(), "Lunaris-OS/depthwallpaper")
         check(dir.isDirectory || dir.mkdirs())
-        val target = File(dir, publishedName(subject))
+        val target = File(dir, "${PREFIX}_${UUID.randomUUID()}_${source.name}")
         val temp = File(dir, ".${target.name}.tmp")
         try {
             source.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
@@ -76,5 +116,8 @@ object DepthSubjects {
         .getOrDefault(false)
 }
 
+val GalleryWallpaper.supportsDepth: Boolean
+    get() = !kind.live
+
 val GalleryWallpaper.wantsDepth: Boolean
-    get() = kind == GalleryWallpaper.Kind.PHOTO && depth
+    get() = supportsDepth && depth

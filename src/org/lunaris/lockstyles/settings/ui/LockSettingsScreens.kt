@@ -78,6 +78,7 @@ import org.lunaris.lockstyles.settings.ui.components.ModernConfirmDialog
 import org.lunaris.lockstyles.ui.DepthWallpaperPreview
 import org.lunaris.lockstyles.ui.ExpressiveButton
 import org.lunaris.lockstyles.ui.OpenImageDocument
+import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.ui.LockScreenGalleryActivity
 import org.lunaris.lockstyles.ui.DynamicClockActivity
@@ -401,19 +402,35 @@ fun WidgetsPage(back: () -> Unit, inSheet: Boolean = false, preview: LockScreen?
     if (appWidgetsOpen) AppWidgetsBottomSheet(onDismiss = { appWidgetsOpen = false })
 }
 
+class DepthDraft(
+    val supported: Boolean,
+    val liveCurrent: Boolean,
+    val enabled: Boolean,
+    val subjectPath: String?,
+    val onToggle: (Boolean) -> Unit,
+    val onPickSubject: suspend (Uri) -> Boolean,
+    val onClearSubject: () -> Unit,
+)
+
 @Composable
 fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
-        allowPhotoPicking: Boolean = true) {
+        allowPhotoPicking: Boolean = true, draft: DepthDraft? = null) {
     val s = strings()
     val context = LocalContext.current
-    val depth by Keys.DEPTH.state()
+    val liveDepth by Keys.DEPTH.state()
     val spatial by Keys.DEPTH_SPATIAL.state()
     val autoSubject by Keys.DEPTH_AUTO_SUBJECT.state()
-    val subject by Keys.DEPTH_SUBJECT.state()
+    val liveSubject by Keys.DEPTH_SUBJECT.state()
+    val depth = if (draft != null) draft.supported && draft.enabled else liveDepth
+    val subject = if (draft != null) draft.subjectPath else liveSubject
+    val canEditLive = draft == null || draft.liveCurrent
     val scope = rememberCoroutineScope()
     var savingSubject by remember { mutableStateOf(false) }
+    fun syncStore() {
+        scope.launch(Dispatchers.IO) { GalleryStore.get(context).syncCurrentDepth() }
+    }
     fun extract() {
-        if (!allowPhotoPicking) return
+        if (!allowPhotoPicking || !canEditLive) return
         val started = DepthWallpaper.extractNow(context)
         Toast.makeText(context, if (started) R.string.depthwall_extracting_toast
             else R.string.depthwall_extract_unavailable, Toast.LENGTH_LONG).show()
@@ -426,9 +443,18 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
         scope.launch {
             try {
                 val saved = withContext(Dispatchers.IO) {
-                    LunarisImages.save(context, uri, "depthwallpaper", "DEPTH_WALLPAPER_SUBJECT") {
-                        Settings.System.putString(context.contentResolver, Keys.DEPTH_SUBJECT.key, it)
-                    }.also { if (it) Keys.DEPTH_AUTO_SUBJECT.write(context, false) }
+                    if (draft != null) {
+                        draft.onPickSubject(uri)
+                    } else {
+                        LunarisImages.save(context, uri, "depthwallpaper", "DEPTH_WALLPAPER_SUBJECT") {
+                            Settings.System.putString(context.contentResolver, Keys.DEPTH_SUBJECT.key, it)
+                        }.also {
+                            if (it) {
+                                Keys.DEPTH_AUTO_SUBJECT.write(context, false)
+                                GalleryStore.get(context).syncCurrentDepth()
+                            }
+                        }
+                    }
                 }
                 if (!saved) {
                     Toast.makeText(context, R.string.depthwall_subject_save_failed,
@@ -443,9 +469,19 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
     SettingsPage(s(R.string.depthwall_wallpaper_enabled_title), back, inSheet) {
         if (!inSheet) item { DepthWallpaperPreview() }
         group(null, listOf(
-            switchRow(s(R.string.depthwall_wallpaper_enabled_title),
-                s(R.string.depthwall_wallpaper_enabled_summary), Keys.DEPTH) { enabled ->
-                if (enabled && autoSubject) extract()
+            if (draft != null) {
+                switchRow(s(R.string.depthwall_wallpaper_enabled_title),
+                    s(R.string.depthwall_wallpaper_enabled_summary), depth,
+                    enabled = draft.supported) { enabled ->
+                    draft.onToggle(enabled)
+                    if (draft.liveCurrent && enabled && autoSubject) extract()
+                }
+            } else {
+                switchRow(s(R.string.depthwall_wallpaper_enabled_title),
+                    s(R.string.depthwall_wallpaper_enabled_summary), Keys.DEPTH) { enabled ->
+                    syncStore()
+                    if (enabled && autoSubject) extract()
+                }
             },
             switchRow(s(R.string.depthwall_spatial_effect_title),
                 s(R.string.depthwall_spatial_effect_summary), Keys.DEPTH_SPATIAL,
@@ -458,12 +494,12 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
                     org.lunaris.lockstyles.models.ModelActivity::class.java))
             },
             actionRow(s(R.string.depthwall_extract_now_title),
-                s(R.string.depthwall_extract_now_summary), enabled = depth) {
+                s(R.string.depthwall_extract_now_summary), enabled = depth && canEditLive) {
                 extract()
             },
             switchRow(s(R.string.depthwall_auto_subject_title),
                 s(R.string.depthwall_auto_subject_summary), Keys.DEPTH_AUTO_SUBJECT,
-                enabled = depth) { enabled -> if (enabled) extract() },
+                enabled = depth && canEditLive) { enabled -> if (enabled) extract() },
             actionRow(s(R.string.depthwall_file_header_select_title),
                 subject ?: s(R.string.depthwall_file_header_select_summary),
                 enabled = depth && allowPhotoPicking && !savingSubject) {
@@ -503,7 +539,15 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
             title = s(R.string.depthwall_clear_subject_title),
             message = s(R.string.depthwall_clear_subject_confirm_message),
             icon = Icons.Rounded.Delete,
-            onConfirm = { confirmClear = false; DepthWallpaper.clearSubject(context) },
+            onConfirm = {
+                confirmClear = false
+                if (draft != null) {
+                    draft.onClearSubject()
+                } else {
+                    DepthWallpaper.clearSubject(context)
+                    syncStore()
+                }
+            },
             onDismiss = { confirmClear = false },
         )
     }

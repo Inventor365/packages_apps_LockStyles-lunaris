@@ -1,6 +1,7 @@
 package org.lunaris.lockstyles.ui
 
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -85,6 +86,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +98,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,6 +135,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,9 +147,11 @@ import org.lunaris.lockstyles.ClockMakerStore
 import org.lunaris.lockstyles.LockscreenApps
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
+import org.lunaris.lockstyles.DepthSubject
 import org.lunaris.lockstyles.DynamicClockConfiguration
 import org.lunaris.lockstyles.DynamicClocks
 import org.lunaris.lockstyles.GalleryRenderer
+import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryWallpaper
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.GalleryWallpaper.Shuffle
@@ -155,11 +161,17 @@ import org.lunaris.lockstyles.HomeClockLayout
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.Shortcuts
+import org.lunaris.lockstyles.supportsDepth
+import org.lunaris.lockstyles.settings.DepthWallpaper
 import org.lunaris.lockstyles.settings.ExtraInfoSettingsProvider
+import org.lunaris.lockstyles.settings.Keys
+import org.lunaris.lockstyles.settings.LunarisImages
 import org.lunaris.lockstyles.settings.PresetSettings
+import org.lunaris.lockstyles.settings.state
 import org.lunaris.lockstyles.settings.ui.AodAvatarSettings
 import org.lunaris.lockstyles.settings.ui.AppWidgetsBottomSheet
 import org.lunaris.lockstyles.settings.ui.ClockFontPicker
+import org.lunaris.lockstyles.settings.ui.DepthDraft
 import org.lunaris.lockstyles.settings.ui.DepthPage
 import org.lunaris.lockstyles.settings.ui.SettingsPage
 import org.lunaris.lockstyles.settings.ui.WidgetsPage
@@ -174,6 +186,11 @@ private val ACCENT: Color
 
 internal val LocalCardInset = compositionLocalOf { 16.dp }
 
+private val wallpaperSaver = Saver<GalleryWallpaper, String>(
+    save = { it.toJson().toString() },
+    restore = { runCatching { GalleryWallpaper.fromJson(JSONObject(it)) }.getOrNull() },
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomiseScreen(
@@ -185,19 +202,19 @@ fun CustomiseScreen(
     shortcuts: Shortcuts,
     onCancel: () -> Unit,
     onChangeWallpaper: ((GalleryWallpaper) -> Unit) -> Unit,
-    onDone: (LockScreen, CustomClocks.Tuning) -> Unit,
+    onDone: (LockScreen, CustomClocks.Tuning, Boolean) -> Unit,
 ) {
     var extraInfo by remember(initial.id) { mutableStateOf(initial.extraInfo) }
     val context = LocalContext.current
     val settingsBefore = rememberSaveable(initial.id) { PresetSettings.load(context).toJson().toString() }
     ExtraInfoSettingsProvider(extraInfo, onChange = { extraInfo = it }) {
         CustomiseContent(initial, isNew, isCurrent, openClock, allowPhotoPicking, shortcuts,
-            onCancel, onChangeWallpaper, onDone = { screen, tuning ->
+            onCancel, onChangeWallpaper, onDone = { screen, tuning, depthSubjectCleared ->
                 val changed = PresetSettings.changes(PresetSettings.fromJson(JSONObject(settingsBefore)),
                     PresetSettings.load(context))
                 val settings = if (changed.isEmpty) screen.settings
                     else (screen.settings ?: PresetSettings()).mergedWith(changed)
-                onDone(screen.copy(extraInfo = extraInfo, settings = settings), tuning)
+                onDone(screen.copy(extraInfo = extraInfo, settings = settings), tuning, depthSubjectCleared)
             })
     }
 }
@@ -213,11 +230,44 @@ private fun CustomiseContent(
     shortcuts: Shortcuts,
     onCancel: () -> Unit,
     onChangeWallpaper: ((GalleryWallpaper) -> Unit) -> Unit,
-    onDone: (LockScreen, CustomClocks.Tuning) -> Unit,
+    onDone: (LockScreen, CustomClocks.Tuning, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val editClockLabel = stringResource(R.string.gallery_clock)
-    var wallpaper by remember { mutableStateOf(initial.wallpaper.copy(effect = 0)) }
+    var wallpaper by rememberSaveable(initial.id, stateSaver = wallpaperSaver) {
+        val liveDepth = isCurrent && initial.wallpaper.supportsDepth && Keys.DEPTH.read(context)
+        mutableStateOf(initial.wallpaper.copy(effect = 0, depth = initial.wallpaper.depth || liveDepth))
+    }
+    var draftSubjectJson by rememberSaveable(initial.id) {
+        mutableStateOf(initial.depthSubject?.toJson()?.toString())
+    }
+    val draftSubject = remember(draftSubjectJson) {
+        draftSubjectJson?.let { runCatching { DepthSubject.fromJson(JSONObject(it)) }.getOrNull() }
+    }
+    var depthSubjectCleared by rememberSaveable(initial.id) { mutableStateOf(false) }
+    val importedDraftSubjects = remember(initial.id) { mutableSetOf<String>() }
+    DisposableEffect(initial.id) {
+        onDispose {
+            val paths = importedDraftSubjects.toList()
+            if (paths.isNotEmpty()) {
+                val app = context.applicationContext
+                kotlinx.coroutines.CoroutineScope(NonCancellable + Dispatchers.IO).launch {
+                    GalleryStore.get(app).discardImportedPhotos(paths)
+                }
+            }
+        }
+    }
+    val liveSubject by Keys.DEPTH_SUBJECT.state()
+    val sameWallpaperImage = wallpaper.supportsDepth &&
+        DepthSubject.key(wallpaper) == DepthSubject.key(initial.wallpaper)
+    val liveDepthCurrent = isCurrent && sameWallpaperImage
+    val effectiveDraftSubject = if (depthSubjectCleared) null
+        else draftSubject?.takeIf { it.matchesWallpaper(context, wallpaper) }
+    val shownSubjectPath = if (depthSubjectCleared) null else when {
+        liveDepthCurrent -> liveSubject?.takeIf { it.isNotEmpty() } ?: effectiveDraftSubject?.path
+        else -> effectiveDraftSubject?.path
+    }
     var clock by rememberSaveable(initial.id, stateSaver = clockLayoutSaver) {
         mutableStateOf(initial.clock.copy(tuning = initial.clock.tuning ?: CustomClocks.Tuning.load(context)))
     }
@@ -270,7 +320,8 @@ private fun CustomiseContent(
     LaunchedEffect(Unit) { appear.animateTo(1f, appearSpec) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper, showDepth = true) {
+        LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper,
+            depthSubject = effectiveDraftSubject, showDepth = true) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 LockScreenWallpaper(wallpaper, Modifier.fillMaxSize(), weather = weather)
                 val onLight = rememberTopLight(wallpaper)
@@ -327,7 +378,7 @@ private fun CustomiseContent(
                     }
                 }
 
-                DepthWallpaperLayer(wallpaper)
+                DepthWallpaperLayer(wallpaper, initial.settings)
                 val shownBottom = animatedClockBounds(clockBottom, showSmall)
                 val infoBottom = ExtraInfoWallpaperLayer(shownBottom?.layoutBottom, wallpaper)
                 AppWidgetWallpaperLayer(infoBottom, shownBottom)
@@ -347,8 +398,11 @@ private fun CustomiseContent(
                 onClick = { panelOpen = false; fullScreen = true })
             Pill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
                 primary = true) {
-                if (isCurrent && wallpaper == initial.wallpaper) {
-                    onDone(initial.copy(clock = clock.copy(tuning = tuning), dynamicClock = dynamicClock), tuning)
+                val sameWallpaper = wallpaper.copy(depth = initial.wallpaper.depth) == initial.wallpaper
+                if (isCurrent && sameWallpaper) {
+                    onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
+                        dynamicClock = dynamicClock, depthSubject = effectiveDraftSubject),
+                        tuning, depthSubjectCleared)
                 } else {
                     askHome = true
                 }
@@ -436,9 +490,13 @@ private fun CustomiseContent(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 onChangeWallpaper { selected ->
-                                    wallpaper = if (selected.kind == wallpaper.kind && selected.photos.isNotEmpty()) {
+                                    val next = if (selected.kind == wallpaper.kind && selected.photos.isNotEmpty()) {
                                         wallpaper.copy(photos = selected.photos)
                                     } else selected.copy(effect = 0)
+                                    if (DepthSubject.key(next) != DepthSubject.key(wallpaper)) {
+                                        depthSubjectCleared = false
+                                    }
+                                    wallpaper = next
                                 }
                             },
                         )
@@ -457,8 +515,71 @@ private fun CustomiseContent(
                     CustomizerTab.SHORTCUTS -> CompositionLocalProvider(LocalCardInset provides 20.dp) {
                         ShortcutsSheet(shortcuts)
                     }
-                    CustomizerTab.DEPTH -> DepthPage(back = { panelOpen = false }, inSheet = true,
-                        allowPhotoPicking = allowPhotoPicking)
+                    CustomizerTab.DEPTH -> DepthPage(
+                        back = { panelOpen = false },
+                        inSheet = true,
+                        allowPhotoPicking = allowPhotoPicking,
+                        draft = DepthDraft(
+                            supported = wallpaper.supportsDepth,
+                            liveCurrent = liveDepthCurrent,
+                            enabled = wallpaper.depth,
+                            subjectPath = shownSubjectPath,
+                            onToggle = { enabled ->
+                                wallpaper = wallpaper.copy(depth = enabled)
+                                if (liveDepthCurrent) {
+                                    Keys.DEPTH.write(context, enabled)
+                                    scope.launch(Dispatchers.IO) {
+                                        GalleryStore.get(context).syncCurrentDepth()
+                                    }
+                                }
+                            },
+                            onPickSubject = { uri ->
+                                if (liveDepthCurrent) {
+                                    val saved = LunarisImages.save(context, uri, "depthwallpaper",
+                                        "DEPTH_WALLPAPER_SUBJECT") {
+                                        Settings.System.putString(context.contentResolver, Keys.DEPTH_SUBJECT.key, it)
+                                    }
+                                    if (saved) {
+                                        Keys.DEPTH.write(context, true)
+                                        Keys.DEPTH_AUTO_SUBJECT.write(context, false)
+                                        val store = GalleryStore.get(context)
+                                        store.syncCurrentDepth()
+                                        val synced = store.lockScreens.firstOrNull { it.id == initial.id }?.depthSubject
+                                        withContext(Dispatchers.Main) {
+                                            wallpaper = wallpaper.copy(depth = true)
+                                            draftSubjectJson = synced?.toJson()?.toString()
+                                            depthSubjectCleared = false
+                                        }
+                                    }
+                                    saved
+                                } else {
+                                    val store = GalleryStore.get(context)
+                                    val path = store.importSubjectUri(uri)
+                                    if (path != null) {
+                                        withContext(Dispatchers.Main) {
+                                            importedDraftSubjects += path
+                                            val nextWallpaper = wallpaper.copy(depth = true)
+                                            wallpaper = nextWallpaper
+                                            draftSubjectJson = DepthSubject(path, null, DepthSubject.key(nextWallpaper))
+                                                .toJson().toString()
+                                            depthSubjectCleared = false
+                                        }
+                                        true
+                                    } else false
+                                }
+                            },
+                            onClearSubject = {
+                                draftSubjectJson = null
+                                depthSubjectCleared = true
+                                if (liveDepthCurrent) {
+                                    DepthWallpaper.clearSubject(context)
+                                    scope.launch(Dispatchers.IO) {
+                                        GalleryStore.get(context).syncCurrentDepth()
+                                    }
+                                }
+                            },
+                        ),
+                    )
                     CustomizerTab.WIDGETS -> WidgetsPage(back = { panelOpen = false }, inSheet = true,
                         preview = initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning)),
                         onAppWidgets = { appWidgets = true })
@@ -475,12 +596,14 @@ private fun CustomiseContent(
     if (askHome) {
         HomeDialog(wallpaper, onDismiss = { askHome = false }, onSkip = {
             askHome = false
-            onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning), dynamicClock = dynamicClock,
-                home = HomeStyle.KEEP), tuning)
+            onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
+                dynamicClock = dynamicClock, home = HomeStyle.KEEP,
+                depthSubject = effectiveDraftSubject), tuning, depthSubjectCleared)
         }) { home ->
             askHome = false
-            onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning), dynamicClock = dynamicClock,
-                home = home), tuning)
+            onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
+                dynamicClock = dynamicClock, home = home,
+                depthSubject = effectiveDraftSubject), tuning, depthSubjectCleared)
         }
     }
 }

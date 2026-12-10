@@ -111,8 +111,7 @@ internal object LockScreenThumbnails {
         }
     }
 
-    private fun LockScreen.thumbnailKey() = if (name == null && depthSubject == null) this
-        else copy(name = null, depthSubject = null)
+    private fun LockScreen.thumbnailKey() = if (name == null) this else copy(name = null)
 
     private fun directory(context: Context) =
         File(context.applicationContext.cacheDir, DIRECTORY).apply { mkdirs() }
@@ -247,6 +246,8 @@ internal fun LockScreenThumbnail(
                 clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large ?: lockScreen.clock,
                 dynamicClock = lockScreen.dynamicClock?.enabled == true,
                 extraInfo = lockScreen.extraInfo,
+                depthSubject = lockScreen.depthSubject,
+                presetSettings = lockScreen.settings,
                 live = false,
                 fixedTime = false,
                 corner = corner,

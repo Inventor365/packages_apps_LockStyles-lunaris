@@ -13,6 +13,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,10 +24,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -63,10 +67,14 @@ import org.lunaris.clockmaker.spatial.SpatialWallpaperMotion
 import org.lunaris.clockmaker.spatial.SpatialWallpaperScene
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
+import org.lunaris.lockstyles.DepthSubject
 import org.lunaris.lockstyles.DynamicClocks
 import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryWallpaper
+import org.lunaris.lockstyles.supportsDepth
+import org.lunaris.lockstyles.wantsDepth
 import org.lunaris.lockstyles.settings.Keys
+import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.state
 import org.lunaris.lockstyles.settings.ui.rememberWidgetLifecycle
 import kotlin.math.roundToInt
@@ -89,8 +97,26 @@ internal class DepthPreviewSession(
     val prepared: PreparedDepthScene?,
     val foreground: SpatialWallpaperDrawable,
     val background: SpatialWallpaperDrawable?,
+    val isLive: Boolean,
+    val cached: Boolean,
 )
 internal val LocalDepthPreview = staticCompositionLocalOf<DepthPreviewSession?> { null }
+
+private object DepthSubjectBitmapCache {
+    private data class Key(val path: String, val revision: Long, val width: Int, val height: Int)
+    private const val MAX_BYTES = 24 * 1024 * 1024
+
+    private val cache = object : LruCache<Key, Bitmap>(MAX_BYTES) {
+        override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    fun get(path: String, revision: Long, width: Int, height: Int): Bitmap? =
+        cache.get(Key(path, revision, width, height))?.takeUnless { it.isRecycled }
+
+    fun put(path: String, revision: Long, width: Int, height: Int, bitmap: Bitmap) {
+        cache.put(Key(path, revision, width, height), bitmap)
+    }
+}
 
 private object DepthPreviewCache {
     private data class Key(val uri: Uri, val revision: Long)
@@ -129,31 +155,52 @@ private object DepthPreviewCache {
 
 private fun matchesDepthWallpaper(context: Context, wallpaper: GalleryWallpaper?): Boolean {
     if (wallpaper == null) return true
-    if (wallpaper.kind != GalleryWallpaper.Kind.PHOTO) return false
+    if (!wallpaper.supportsDepth) return false
     val store = GalleryStore.get(context)
     val current = store.lockScreens.firstOrNull { it.id == store.currentId }?.wallpaper ?: return false
-    return current.kind == wallpaper.kind && current.photos == wallpaper.photos && current.variant == wallpaper.variant
+    return DepthSubject.key(current) == DepthSubject.key(wallpaper)
 }
 
 @Composable
-internal fun rememberDepthPreview(wallpaper: GalleryWallpaper?, enabled: Boolean): DepthPreviewSession? {
+internal fun rememberDepthPreview(
+    wallpaper: GalleryWallpaper?,
+    enabled: Boolean,
+    depthSubject: DepthSubject? = null,
+): DepthPreviewSession? {
     val context = LocalContext.current
-    val depth by Keys.DEPTH.state()
-    val path by Keys.DEPTH_SUBJECT.state()
-    if (!enabled || !depth || path.isNullOrEmpty() || !matchesDepthWallpaper(context, wallpaper)) return null
-    val subjectPath = path ?: return null
+    val liveDepth by Keys.DEPTH.state()
+    val livePath by Keys.DEPTH_SUBJECT.state()
+    if (!enabled) return null
+    val isLiveMatch = remember(context, wallpaper, liveDepth, livePath) {
+        when {
+            wallpaper == null -> true
+            !wallpaper.wantsDepth || !liveDepth || livePath.isNullOrEmpty() -> false
+            else -> matchesDepthWallpaper(context, wallpaper)
+        }
+    }
+    val subjectPath = remember(context, wallpaper, depthSubject, isLiveMatch, liveDepth, livePath) {
+        when {
+            wallpaper == null -> if (liveDepth) livePath?.takeIf { it.isNotEmpty() } else null
+            !wallpaper.wantsDepth -> null
+            isLiveMatch && liveDepth && !livePath.isNullOrEmpty() -> livePath
+            depthSubject?.matches(context, wallpaper) == true -> depthSubject.path
+            else -> null
+        }
+    } ?: return null
+    val isLiveSubject = subjectPath == livePath && liveDepth && isLiveMatch
     val spatial by Keys.DEPTH_SPATIAL.state()
     val sensitivity by Keys.DEPTH_SPATIAL_SENSITIVITY.state()
     val offsetX by Keys.DEPTH_OFFSET_X.state()
     val offsetY by Keys.DEPTH_OFFSET_Y.state()
     val geometry = CustomClocks.geometry(context)
-    val wm = remember(context) { WallpaperManager.getInstance(context) }
-    val wallpaperId = wm.getWallpaperId(WallpaperManager.FLAG_LOCK).takeIf { it > 0 }
-        ?: wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
-    val revision = File(subjectPath).lastModified()
+    val revision = remember(subjectPath, livePath) { File(subjectPath).lastModified() }
+    val cachedBitmap = remember(subjectPath, revision, geometry.screenWidth, geometry.screenHeight) {
+        DepthSubjectBitmapCache.get(subjectPath, revision, geometry.screenWidth, geometry.screenHeight)
+    }
     val raw by key(subjectPath, revision, geometry.screenWidth, geometry.screenHeight) {
-        produceState<Bitmap?>(null) {
-            value = withContext(Dispatchers.IO) {
+        produceState<Bitmap?>(cachedBitmap) {
+            if (value != null) return@produceState
+            val decoded = withContext(Dispatchers.IO) {
                 runCatching {
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(subjectPath, options)
@@ -166,17 +213,31 @@ internal fun rememberDepthPreview(wallpaper: GalleryWallpaper?, enabled: Boolean
                     BitmapFactory.decodeFile(subjectPath, options)
                 }.getOrNull()
             }
+            if (decoded != null) {
+                DepthSubjectBitmapCache.put(subjectPath, revision, geometry.screenWidth,
+                    geometry.screenHeight, decoded)
+            }
+            value = decoded
         }
     }
-    val uri = SpatialWallpaperScene.request(subjectPath, wallpaperId, geometry.screenWidth,
-        geometry.screenHeight, geometry.density, offsetX, offsetY)
-    val prepared by key(subjectPath, revision, wallpaperId, spatial, geometry.screenWidth, geometry.screenHeight) {
+    val wm = remember(context) { WallpaperManager.getInstance(context) }
+    val wallpaperId = remember(wm, isLiveSubject, spatial, subjectPath, revision) {
+        if (!isLiveSubject || !spatial) 0
+        else wm.getWallpaperId(WallpaperManager.FLAG_LOCK).takeIf { it > 0 }
+            ?: wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+    }
+    val uri = remember(subjectPath, wallpaperId, geometry.screenWidth, geometry.screenHeight,
+        geometry.density, offsetX, offsetY, isLiveSubject, spatial) {
+        if (!isLiveSubject || !spatial) null
+        else SpatialWallpaperScene.request(subjectPath, wallpaperId, geometry.screenWidth,
+            geometry.screenHeight, geometry.density, offsetX, offsetY)
+    }
+    val prepared by key(subjectPath, revision, wallpaperId, spatial, isLiveSubject, geometry.screenWidth, geometry.screenHeight) {
         produceState<PreparedDepthScene?>(null, uri) {
-            if (spatial) {
-                delay(150)
-                DepthPreviewCache.load(context.applicationContext, uri, revision)?.let {
-                    value = PreparedDepthScene(it, offsetX, offsetY)
-                }
+            val request = uri ?: return@produceState
+            delay(150)
+            DepthPreviewCache.load(context.applicationContext, request, revision)?.let {
+                value = PreparedDepthScene(it, offsetX, offsetY)
             }
         }
     }
@@ -212,7 +273,7 @@ internal fun rememberDepthPreview(wallpaper: GalleryWallpaper?, enabled: Boolean
             driver.motion.setActive(false, false)
         }
     }
-    return remember(raw, prepared, driver, geometry) {
+    return remember(raw, prepared, driver, geometry, isLiveSubject, cachedBitmap) {
         val bitmap = raw ?: return@remember null
         val scene = prepared?.scene
         val foreground = SpatialWallpaperDrawable(bitmap, scene?.subjectDepth,
@@ -222,7 +283,8 @@ internal fun rememberDepthPreview(wallpaper: GalleryWallpaper?, enabled: Boolean
                 setSubjectUnderlay(bitmap, it.subjectDepth, it.depthWidth, it.depthHeight)
             }
         }
-        DepthPreviewSession(geometry, driver, prepared, foreground, background)
+        DepthPreviewSession(geometry, driver, prepared, foreground, background,
+            isLive = isLiveSubject, cached = cachedBitmap != null)
     }
 }
 
@@ -237,21 +299,38 @@ internal fun DepthPreviewProvider(wallpaper: GalleryWallpaper?, enabled: Boolean
 internal fun depthPreviewScale(wallpaper: GalleryWallpaper? = null): Float =
     LocalDepthPreview.current?.driver?.scale ?: 1f
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun DepthWallpaperLayer(wallpaper: GalleryWallpaper? = null) {
+internal fun DepthWallpaperLayer(
+    wallpaper: GalleryWallpaper? = null,
+    presetSettings: PresetSettings? = null,
+) {
     val session = LocalDepthPreview.current ?: return
     val geometry = session.geometry
-    val opacity by Keys.DEPTH_OPACITY.state()
-    val offsetX by Keys.DEPTH_OFFSET_X.state()
-    val offsetY by Keys.DEPTH_OFFSET_Y.state()
-    val fade by Keys.DEPTH_BOTTOM_FADE.state()
-    val inset by Keys.DEPTH_BOTTOM_INSET.state()
-    val curve by Keys.DEPTH_FADE_CURVE.state()
+    val liveOpacity by Keys.DEPTH_OPACITY.state()
+    val liveOffsetX by Keys.DEPTH_OFFSET_X.state()
+    val liveOffsetY by Keys.DEPTH_OFFSET_Y.state()
+    val liveFade by Keys.DEPTH_BOTTOM_FADE.state()
+    val liveInset by Keys.DEPTH_BOTTOM_INSET.state()
+    val liveCurve by Keys.DEPTH_FADE_CURVE.state()
+    val saved = if (session.isLive) null else presetSettings
+    val opacity = saved?.int(Keys.DEPTH_OPACITY) ?: liveOpacity
+    val offsetX = saved?.int(Keys.DEPTH_OFFSET_X) ?: liveOffsetX
+    val offsetY = saved?.int(Keys.DEPTH_OFFSET_Y) ?: liveOffsetY
+    val fade = saved?.int(Keys.DEPTH_BOTTOM_FADE) ?: liveFade
+    val inset = saved?.int(Keys.DEPTH_BOTTOM_INSET) ?: liveInset
+    val curve = saved?.int(Keys.DEPTH_FADE_CURVE) ?: liveCurve
+    val appear = remember(session.foreground) { Animatable(if (session.cached) 1f else 0f) }
+    val appearSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(session.foreground) {
+        if (appear.value < 1f) appear.animateTo(1f, appearSpec)
+    }
     Canvas(Modifier.fillMaxSize().graphicsLayer {
         transformOrigin = TransformOrigin(geometry.wallpaperPivotX / geometry.screenWidth,
             geometry.wallpaperPivotY / geometry.screenHeight)
         scaleX = geometry.wallpaperScale * session.driver.scale
         scaleY = geometry.wallpaperScale * session.driver.scale
+        alpha = appear.value
     }) {
         val drawable = session.foreground
         drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())

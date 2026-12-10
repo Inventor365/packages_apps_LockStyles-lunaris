@@ -24,6 +24,8 @@ class GalleryStore private constructor(private val context: Context) {
         context.getSharedPreferences("wallpaper_gallery", Context.MODE_PRIVATE)
     private val listeners = mutableListOf<() -> Unit>()
     private val pendingPhotos = mutableMapOf<String, Int>()
+    private var cachedLockScreensRaw: String? = null
+    private var cachedLockScreens: List<LockScreen> = emptyList()
     // Held strongly: SharedPreferences only keeps a weak reference.
     private val prefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> listeners.forEach { it() } }
@@ -57,28 +59,117 @@ class GalleryStore private constructor(private val context: Context) {
     @Synchronized
     fun syncCurrentSettings() {
         val current = lockScreens.firstOrNull { it.id == currentId } ?: return
-        val applied = withDeviceSettings(current).copy(depthSubject = deviceDepthSubject(current))
+        val applied = withDeviceDepth(withDeviceSettings(current))
         if (applied != current) save(applied)
         releaseDepthSubjects(current.depthSubject, applied.depthSubject)
     }
 
     @Synchronized
+    fun syncCurrentDepth() {
+        val current = lockScreens.firstOrNull { it.id == currentId } ?: return
+        val updated = withDeviceDepth(current)
+        if (updated != current) save(updated)
+        releaseDepthSubjects(current.depthSubject, updated.depthSubject)
+    }
+
+    @Synchronized
     fun captureDepthSubject() {
         val current = lockScreens.firstOrNull { it.id == currentId } ?: return
-        val subject = deviceDepthSubject(current)
+        if (!current.wallpaper.wantsDepth) return
+        val subject = captureSubjectFor(current.wallpaper, current.depthSubject)
         if (subject != current.depthSubject) save(current.copy(depthSubject = subject))
         releaseDepthSubjects(current.depthSubject, subject)
     }
 
-    private fun deviceDepthSubject(current: LockScreen): DepthSubject? {
-        val stored = current.depthSubject
-        if (!current.wallpaper.wantsDepth) return stored
-        val path = Keys.DEPTH_SUBJECT.read(context)
-        if (path.isNullOrEmpty()) return if (Keys.DEPTH.read(context)) null else stored
-        if (stored != null && (path == stored.source || File(path).name == DepthSubjects.publishedName(stored))) {
-            return stored
+    private fun withDeviceDepth(current: LockScreen): LockScreen {
+        if (!current.wallpaper.supportsDepth) return current
+        val depthEnabled = Keys.DEPTH.read(context)
+        val wallpaper = if (current.wallpaper.depth == depthEnabled) current.wallpaper
+            else current.wallpaper.copy(depth = depthEnabled)
+        val subject = captureSubjectFor(wallpaper, current.depthSubject, depthEnabled)
+        return current.copy(wallpaper = wallpaper, depthSubject = subject)
+    }
+
+    @Synchronized
+    fun captureSubjectFor(
+        wallpaper: GalleryWallpaper,
+        stored: DepthSubject?,
+        depthEnabled: Boolean = Keys.DEPTH.read(context),
+        subjectPath: String? = Keys.DEPTH_SUBJECT.read(context),
+    ): DepthSubject? {
+        if (!wallpaper.supportsDepth) return null
+        val validStored = stored?.takeIf { it.matchesWallpaper(context, wallpaper) }
+        if (subjectPath.isNullOrEmpty()) return if (depthEnabled) null else validStored
+        if (!depthEnabled && !wallpaper.depth) return validStored
+        val file = File(subjectPath)
+        if (validStored != null && (DepthSubjects.isPublishedFor(subjectPath, validStored) ||
+                validStored.matchesSource(file))) {
+            return validStored
         }
-        return importSubject(File(path))?.let { DepthSubject(it, path, DepthSubject.key(current.wallpaper)) } ?: stored
+        return importSubject(file)?.let { imported ->
+            DepthSubject(
+                path = imported,
+                source = subjectPath,
+                wallpaper = DepthSubject.key(wallpaper),
+                sourceModified = file.lastModified(),
+                sourceLength = file.length(),
+            )
+        } ?: validStored
+    }
+
+    fun importSubjectUri(uri: Uri): String? {
+        var bitmap: Bitmap? = null
+        var file: File? = null
+        return try {
+            val type = context.contentResolver.getType(uri).orEmpty()
+            val keepBytes = type == "image/gif" || type == "image/webp"
+            val extension = when {
+                type == "image/gif" -> "gif"
+                type == "image/webp" -> "webp"
+                else -> "png"
+            }
+            val dir = File(context.filesDir, "gallery").apply { mkdirs() }
+            val destination = File(dir, "subject_${UUID.randomUUID()}.$extension")
+            file = destination
+            retainImportedPhotos(listOf(destination.absolutePath))
+            requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                FileOutputStream(destination).use { out ->
+                    if (keepBytes) {
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            require(total <= DepthSubjects.MAX_BYTES)
+                            out.write(buffer, 0, read)
+                        }
+                        require(total > 0)
+                    } else {
+                        val decoded = requireNotNull(BitmapFactory.decodeStream(input))
+                        bitmap = decoded
+                        check(decoded.compress(Bitmap.CompressFormat.PNG, 100, out))
+                    }
+                }
+            }
+            require(destination.length() in 1..DepthSubjects.MAX_BYTES)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(destination.absolutePath, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                DepthSubjects.extension(bounds.outMimeType) == extension)
+            destination.absolutePath
+        } catch (e: Exception) {
+            file?.let { destination ->
+                synchronized(this) {
+                    destination.delete()
+                    pendingPhotos -= destination.absolutePath
+                }
+            }
+            Log.w("GalleryStore", "Could not import a depth subject uri", e)
+            null
+        } finally {
+            bitmap?.recycle()
+        }
     }
 
     private fun releaseDepthSubjects(old: DepthSubject?, new: DepthSubject?) {
@@ -147,9 +238,15 @@ class GalleryStore private constructor(private val context: Context) {
     }
 
     val lockScreens: List<LockScreen>
+        @Synchronized
         get() {
-            val array = JSONArray(prefs.getString(KEY_LOCK_SCREENS, "[]"))
-            return List(array.length()) { LockScreen.fromJson(array.getJSONObject(it)) }
+            val raw = prefs.getString(KEY_LOCK_SCREENS, "[]") ?: "[]"
+            if (raw == cachedLockScreensRaw) return cachedLockScreens
+            val array = JSONArray(raw)
+            return List(array.length()) { LockScreen.fromJson(array.getJSONObject(it)) }.also {
+                cachedLockScreensRaw = raw
+                cachedLockScreens = it
+            }
         }
 
     val currentId: String?

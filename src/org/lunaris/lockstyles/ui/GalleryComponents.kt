@@ -82,6 +82,7 @@ import org.lunaris.clockmaker.ClockPreviewGeometry
 import org.lunaris.clockmaker.ClockViewTransform
 import org.lunaris.lockstyles.ClockStyle
 import org.lunaris.lockstyles.CustomClocks
+import org.lunaris.lockstyles.DepthSubject
 import org.lunaris.lockstyles.GalleryEffect
 import org.lunaris.lockstyles.GalleryStore
 import org.lunaris.lockstyles.GalleryRenderer
@@ -91,6 +92,7 @@ import org.lunaris.lockstyles.StockClock
 import org.lunaris.lockstyles.WebShuffle
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
 import org.lunaris.lockstyles.settings.ExtraInfoSettingsProvider
+import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.ui.components.squishable
 
 /** The flex clock's weight/width presets, heaviest and narrowest first, as SystemUI has them. */
@@ -543,6 +545,8 @@ fun LockScreenCard(
     showExtraInfo: Boolean = true,
     extraInfo: ExtraInfoSettings = ExtraInfoSettings(),
     dynamicClock: Boolean = false,
+    depthSubject: DepthSubject? = null,
+    presetSettings: PresetSettings? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
@@ -554,7 +558,8 @@ fun LockScreenCard(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper, showDepth = true) {
+        LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper,
+            depthSubject = depthSubject, showDepth = true) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 LockScreenWallpaper(wallpaper, Modifier.fillMaxSize(), live && wallpaper.isAnimated, weather)
                 if (clock.face > 0 || dynamicClock) {
@@ -578,7 +583,7 @@ fun LockScreenCard(
                         ClockText(clock, clockHeight, fixedTime = fixedTime, onLight = onLight)
                     }
                 }
-                DepthWallpaperLayer(wallpaper)
+                DepthWallpaperLayer(wallpaper, presetSettings)
                 ExtraInfoSettingsProvider(extraInfo) {
                     val infoBottom = if (showExtraInfo)
                         ExtraInfoWallpaperLayer(clockBottom?.layoutBottom, wallpaper)

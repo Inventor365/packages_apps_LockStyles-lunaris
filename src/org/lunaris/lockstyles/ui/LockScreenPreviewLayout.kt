@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import org.lunaris.lockstyles.DepthSubject
 import org.lunaris.lockstyles.GalleryWallpaper
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ internal fun LockScreenPreviewLayout(
     modifier: Modifier = Modifier,
     homeScreen: Boolean = false,
     depthWallpaper: GalleryWallpaper? = null,
+    depthSubject: DepthSubject? = null,
     showDepth: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -65,7 +67,7 @@ internal fun LockScreenPreviewLayout(
         if (!homeScreen) withContext(Dispatchers.IO) { CustomClocks.refreshPreviewGeometry(context) }
     }
     val session = if (homeScreen) null else if (showDepth)
-        rememberDepthPreview(depthWallpaper, true) else LocalDepthPreview.current
+        rememberDepthPreview(depthWallpaper, true, depthSubject) else LocalDepthPreview.current
     Layout(modifier = modifier, content = {
         CompositionLocalProvider(LocalDepthPreview provides session) {
             Box(Modifier.fillMaxSize(), content = content)

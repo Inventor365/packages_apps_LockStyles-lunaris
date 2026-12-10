@@ -350,6 +350,24 @@ fun switchRow(
     )
 }
 
+fun switchRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+): @Composable (RowShape) -> Unit = { rowShape ->
+    ModernSettingSwitch(
+        title = title,
+        subtitle = summary.orEmpty(),
+        checked = checked,
+        onCheckedChange = { if (enabled) onChange(it) },
+        modifier = Modifier.dimmed(enabled),
+        enabled = enabled,
+        shape = rowShape.toShape(),
+    )
+}
+
 fun sliderRow(
     title: String,
     summary: String?,
