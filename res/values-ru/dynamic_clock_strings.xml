@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dynamic_clock_title">Динамические часы</string>
+    <string name="dynamic_clock_summary">Показывать маленькие часы при наличии уведомлений и большие — когда уведомления очищены</string>
+    <string name="dynamic_clock_small_title">Маленькие часы</string>
+    <string name="dynamic_clock_large_title">Большие часы</string>
+    <string name="dynamic_clock_small_summary">Макет, отображаемый при наличии уведомлений на экране блокировки</string>
+    <string name="dynamic_clock_use_big">Использовать большие часы</string>
+    <string name="dynamic_clock_use_big_summary">Скопировать большие часы в ту же позицию, а затем настроить их размер или растяжение. Одинаковые цифры плавно растягиваются или сжимаются при изменении уведомлений.</string>
+    <string name="dynamic_clock_large_summary">Макет, отображаемый при отсутствии уведомлений на экране блокировки</string>
+    <string name="dynamic_clock_edit">Изменить макет</string>
+    <string name="dynamic_clock_aod_summary">Если включены динамические часы, сохранение крупного макета в конструкторе часов также выбирает его в основном конструкторе часов, где можно настроить раскладку для AOD.</string>
+    <string name="dynamic_clock_small_maker">Конструктор маленьких часов</string>
+    <string name="dynamic_clock_large_maker">Конструктор больших часов</string>
+    <string name="dynamic_clock_import_font">Импортировать шрифт</string>
+    <string name="dynamic_clock_font_failed">Не удалось импортировать этот шрифт</string>
+    <string name="dynamic_clock_save_failed">Не удалось сохранить макеты часов</string>
+    <string name="dynamic_clock_base_title">Базовые часы и часы AOD</string>
+</resources>

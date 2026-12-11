@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_clock_title">Использовать на домашнем экране</string>
+    <string name="home_clock_summary">Показывать эти часы поверх обоев, но позади блока «Актуальное», виджетов и значков. Доступно в лаунчере Lunaris.</string>
+    <string name="home_clock_use_small">Использовать маленькие часы</string>
+    <string name="home_clock_use_small_summary">Использовать макет маленьких динамических часов на домашнем экране.</string>
+    <string name="home_clock_main_page_only">Только на главной странице рабочего стола</string>
+    <string name="home_clock_main_page_only_summary">Показывать часы только на главной странице рабочего стола и скрывать при переходе на другие экраны.</string>
+    <string name="home_clock_adjust">Предпросмотр часов на домашнем экране</string>
+    <string name="home_clock_size">Размер часов на домашнем экране</string>
+    <string name="home_clock_vertical">Положение по вертикали</string>
+    <string name="home_clock_horizontal">Положение по горизонтали</string>
+    <string name="home_clock_match_lock">Совместить с размером и положением на экране блокировки</string>
+</resources>

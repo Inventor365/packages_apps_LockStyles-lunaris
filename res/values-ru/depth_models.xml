@@ -1,0 +1,10 @@
+<resources>
+    <!-- HTTPS directory containing the four raw files from the models repository. -->
+    <string name="depth_wallpaper_models_title">Модели обоев глубины</string>
+    <string name="models_downloading">Загрузка моделей</string>
+    <string name="models_ready">Доступны офлайн</string>
+    <string name="models_offline">Локальное хранилище моделей</string>
+    <string name="models_size">%1$s из %2$s · %3$s</string>
+    <string name="models_download">Скачать все модели</string>
+    <string name="models_delete">Удалить загруженные модели</string>
+</resources>
