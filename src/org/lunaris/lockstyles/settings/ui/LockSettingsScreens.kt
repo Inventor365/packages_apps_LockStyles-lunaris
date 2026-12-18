@@ -386,6 +386,8 @@ fun WidgetsPage(back: () -> Unit, inSheet: Boolean = false, preview: LockScreen?
         }
         if (extraInfo) {
             group(null, listOf(
+                switchRow(s(R.string.show_on_aod_title), s(R.string.extra_info_aod_summary),
+                    Keys.EXTRA_INFO_AOD),
                 sliderRow(s(R.string.lockscreen_widgets_transparency_title), null,
                     Keys.WIDGETS_TRANSPARENCY, 0..100, unit = "%"),
             ))

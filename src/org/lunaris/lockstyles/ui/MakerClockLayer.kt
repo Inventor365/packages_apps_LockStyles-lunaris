@@ -279,7 +279,7 @@ private class MakerPreview(context: Context) : ViewGroup(context) {
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         stage.layout(0, 0, stage.measuredWidth, stage.measuredHeight)
-        val bounds = RectF(0f, 0f, clock.width.toFloat(), clock.height.toFloat())
+        val bounds = RectF(0f, 0f, clock.width.toFloat(), clock.layoutHeight.toFloat())
         val matrix = Matrix()
         ClockViewTransform.toAncestor(clock, stage, matrix)
         matrix.mapRect(bounds)
@@ -302,7 +302,7 @@ private class MakerPreview(context: Context) : ViewGroup(context) {
         stage.translationX = if (thumbnail) width / 2f - bounds.centerX() * scale else 0f
         stage.translationY = if (thumbnail) height / 2f - bounds.centerY() * scale else 0f
         val layoutBottom = (frame.top + ClockViewTransform.layoutHeight(clock.width,
-            clock.height, clock.scaleX, clockMaker = true).coerceAtLeast(0)) * scale + stage.translationY
+            clock.layoutHeight, clock.scaleX, clockMaker = true).coerceAtLeast(0)) * scale + stage.translationY
         onBottomChanged?.invoke(ClockPreviewBounds(layoutBottom, if (clock.alpha > 0f)
             maxOf(layoutBottom, bounds.bottom * scale + stage.translationY) else layoutBottom,
             visual = Rect(

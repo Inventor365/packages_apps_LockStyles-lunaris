@@ -1,6 +1,7 @@
 <resources>
     <string name="extra_info_title">Extra info widgets</string>
     <string name="extra_info_summary">Choose ClockMorph designs in rows or place up to five anywhere on the lock screen. Replaces the device info widgets while enabled.</string>
+    <string name="extra_info_aod_summary">Keep extra info widgets visible on the always-on display. When off, they fade in as the lock screen wakes.</string>
     <string name="extra_info_blur">Blur widget backgrounds</string>
     <string name="extra_info_blur_summary">Soften the wallpaper behind widget cards</string>
     <string name="extra_info_preview">Widget preview · sample data</string>
