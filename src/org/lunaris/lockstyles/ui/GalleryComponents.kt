@@ -549,7 +549,7 @@ fun LockScreenCard(
                     val infoBottom = if (showExtraInfo)
                         ExtraInfoWallpaperLayer(clockBottom?.layoutBottom, wallpaper)
                         else clockBottom?.layoutBottom
-                    AppWidgetWallpaperLayer(infoBottom, clockBottom)
+                    AppWidgetWallpaperLayer(wallpaper, infoBottom, clockBottom)
                     if (showExtraInfo) IndependentInfoWallpaperLayer(wallpaper,
                         small = clock.small && (dynamicClock || clock.face == 0))
                 }

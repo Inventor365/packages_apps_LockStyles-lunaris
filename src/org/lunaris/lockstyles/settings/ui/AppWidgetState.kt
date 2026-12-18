@@ -39,6 +39,8 @@ internal class AppWidgetState(private val context: Context) {
     private val hosts = mutableMapOf<Int, MutableSet<AppWidgetHostView>>()
     val entries: List<WidgetEntry> get() = WidgetEntry.decode(snapshot.getString("config"))
     val enabled: Boolean get() = snapshot.getBoolean("enabled")
+    val blur: Boolean get() = snapshot.getBoolean("blur")
+    val clearBackground: Boolean get() = snapshot.getBoolean("clearBackground")
     val gridWidth: Int get() = snapshot.getInt("gridWidth").takeIf { it > 0 }
         ?: (context.resources.displayMetrics.widthPixels - 32 * context.resources.displayMetrics.density).toInt()
 
@@ -99,7 +101,7 @@ internal fun AppWidgetStateProvider(content: @Composable () -> Unit) {
         }
         val resolver = context.contentResolver
         resolver.registerContentObserver(WidgetContract.URI, true, observer)
-        for (key in listOf(WidgetContract.CONFIG, WidgetContract.ENABLED)) {
+        for (key in WidgetContract.SETTINGS) {
             resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
         }
         val events = LifecycleEventObserver { _, event ->
