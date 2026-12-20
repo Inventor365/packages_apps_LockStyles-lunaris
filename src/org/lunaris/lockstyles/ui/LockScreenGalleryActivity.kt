@@ -84,10 +84,6 @@ import org.lunaris.lockstyles.settings.PresetSettings
 import org.lunaris.lockstyles.settings.ui.LockStylesTheme
 import java.io.File
 
-/**
- * iOS-style lock screens: a switcher of saved lock screens, a gallery to add new ones and a
- * customise screen. Opened by long-pressing the lock screen.
- */
 class LockScreenGalleryActivity : ComponentActivity() {
 
     private val shortcuts by lazy { Shortcuts(this) }
@@ -107,14 +103,22 @@ class LockScreenGalleryActivity : ComponentActivity() {
     )
 
     private sealed interface Screen {
-        /** [zoomIn]: arrive as a full lock screen shrinking into its card. */
-        data class Switcher(val zoomIn: Boolean) : Screen
+        data class Wheel(
+            val spin: Boolean = false,
+            val expanded: Boolean = false,
+            val focusId: String? = null,
+        ) : Screen
+        data class Switcher(val zoomIn: Boolean, val focusId: String? = null) : Screen
         data object Gallery : Screen
         data class Customise(
             val lockScreen: LockScreen,
             val isNew: Boolean,
             val openClock: Boolean = false,
-        ) : Screen
+            val fromWheel: Boolean = false,
+        ) : Screen {
+            fun origin(): Screen = if (fromWheel) Wheel(expanded = true, focusId = lockScreen.id)
+                else Switcher(zoomIn = true)
+        }
     }
 
     private class PhotoPickTarget(
@@ -123,7 +127,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The switcher animates itself out of the lock screen, so no window animation.
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in,
             android.R.anim.fade_out)
@@ -153,8 +156,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
                 return@setContent
             }
             val request = launchRequest
-            // A new singleTask intent must discard the previous editor immediately. In
-            // particular, do not animate an old photo-backed editor into a locked entry.
             key(request.generation) {
                 LockStylesTheme {
                     var screen by remember {
@@ -164,20 +165,18 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                 request.startInClock && current != null ->
                                     Screen.Customise(current, isNew = false, openClock = true)
                                 request.startInGallery -> Screen.Gallery
-                                else -> Screen.Switcher(zoomIn = true)
+                                else -> Screen.Wheel(spin = true)
                             })
                     }
                 var version by remember { mutableStateOf(0) }
+                val morph = remember { CardMorph() }
                 val scope = rememberCoroutineScope()
                 val allowPhotoPicking = !deviceLocked
                 var importing by remember { mutableStateOf(false) }
                 var wallpaperPicker by remember(screen) {
                     mutableStateOf<((GalleryWallpaper) -> Unit)?>(null)
                 }
-                // A restored or late picker result must not create a new preset after its
-                // editor has gone away. Only the session that launched it may consume it.
                 var photoPickTarget by remember(screen) { mutableStateOf<PhotoPickTarget?>(null) }
-                // Imported photos belong to this editing session until it is saved or cancelled.
                 val draftPhotos = remember(screen) {
                     ((screen as? Screen.Customise)?.takeIf { it.isNew }
                         ?.lockScreen?.wallpaper?.photos ?: emptyList()).toMutableSet()
@@ -338,10 +337,34 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         wallpaperPicker = null
                         return@BackHandler
                     }
-                    when (screen) {
-                        is Screen.Switcher -> finish()
+                    when (val shown = screen) {
+                        is Screen.Wheel -> finish()
+                        is Screen.Switcher -> if (request.startInClock || store.lockScreens.isEmpty()) {
+                            finish()
+                        } else {
+                            val focusId = morph.departureId?.invoke()
+                            morph.start(morph.departure?.invoke())
+                            screen = Screen.Wheel(focusId = focusId)
+                        }
                         Screen.Gallery -> closeGallery()
-                        is Screen.Customise -> screen = Screen.Switcher(zoomIn = true)
+                        is Screen.Customise -> screen = shown.origin()
+                    }
+                }
+
+                val onWheel = screen is Screen.Wheel
+                DisposableEffect(onWheel) {
+                    val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    val lightStatus = controller.isAppearanceLightStatusBars
+                    val lightNavigation = controller.isAppearanceLightNavigationBars
+                    if (onWheel) {
+                        controller.isAppearanceLightStatusBars = false
+                        controller.isAppearanceLightNavigationBars = false
+                    }
+                    onDispose {
+                        if (onWheel) {
+                            controller.isAppearanceLightStatusBars = lightStatus
+                            controller.isAppearanceLightNavigationBars = lightNavigation
+                        }
                     }
                 }
 
@@ -354,10 +377,14 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         val from = initialState
                         val to = targetState
                         when {
-                            // The switcher zooms its card to and from full screen itself.
                             from is Screen.Switcher && to is Screen.Customise ||
-                                from is Screen.Customise && to is Screen.Switcher ->
+                                from is Screen.Customise && to is Screen.Switcher ||
+                                from is Screen.Wheel && to is Screen.Customise ||
+                                from is Screen.Customise && to is Screen.Wheel ->
                                 EnterTransition.None togetherWith ExitTransition.None
+                            from is Screen.Wheel && to is Screen.Switcher ||
+                                from is Screen.Switcher && to is Screen.Wheel ->
+                                fadeIn(effects) togetherWith fadeOut(effects)
                             to == Screen.Gallery ->
                                 (slideInVertically(spatial) { it / 3 } +
                                     fadeIn(effects)) togetherWith fadeOut(effects)
@@ -372,10 +399,34 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     label = "screen",
                 ) { current ->
                     when (current) {
+                        is Screen.Wheel -> WheelScreen(
+                            store = store,
+                            version = version,
+                            spin = current.spin,
+                            startExpanded = current.expanded,
+                            focusId = current.focusId,
+                            morph = morph,
+                            onHome = { pose ->
+                                if (!importing && !applying && screen == current) {
+                                    morph.start(pose)
+                                    screen = Screen.Switcher(zoomIn = false, focusId = pose?.focusId)
+                                }
+                            },
+                            onApply = { lockScreen ->
+                                apply(lockScreen, fromSwitcher = true,
+                                    closeWhenApplied = request.fromLockScreen,
+                                    onFinished = { version++ })
+                            },
+                            onCustomise = {
+                                screen = Screen.Customise(it, isNew = false, fromWheel = true)
+                            },
+                        )
                         is Screen.Switcher -> SwitcherScreen(
                             store = store,
                             version = version,
                             zoomIn = current.zoomIn,
+                            focusId = current.focusId,
+                            morph = morph,
                             onApply = { lockScreen ->
                                 apply(lockScreen, fromSwitcher = true,
                                     closeWhenApplied = request.fromLockScreen,
@@ -406,7 +457,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             shortcuts = shortcuts,
                             onCancel = {
                                 screen = if (current.isNew) Screen.Gallery
-                                else Screen.Switcher(zoomIn = true)
+                                else current.origin()
                             },
                             onChangeWallpaper = { onPick ->
                                 if (!importing && !applying && screen == current) {
@@ -428,14 +479,14 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                     closeWhenApplied = request.fromLockScreen,
                                     depthSubjectCleared = depthSubjectCleared) {
                                     version++
-                                    screen = Screen.Switcher(zoomIn = true)
+                                    screen = current.origin()
                                 }
                             },
                         )
                     }
                 }
+                CardMorphOverlay(morph)
                 if (wallpaperPicker != null) {
-                    // Keep the editor composed underneath so its unsaved clock edits survive.
                     Dialog(onDismissRequest = ::closeGallery,
                         properties = DialogProperties(usePlatformDefaultWidth = false,
                             decorFitsSystemWindows = false)) {
@@ -453,8 +504,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Lifecycle/focus updates are sufficient here and avoid requiring the privileged
-        // SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE permission.
         refreshDeviceLocked()
     }
 
@@ -513,7 +562,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
     }
 
     private fun updateWindowForEntry() {
-        // Do not set this in the manifest: launcher/settings entries must remain behind keyguard.
         setShowWhenLocked(launchRequest.fromLockScreen)
         refreshDeviceLocked()
     }
@@ -531,10 +579,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
         checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Recent portrait camera photos, as content URIs, newest first. */
     private fun featuredPhotos(allowPhotoPicking: Boolean): List<Pair<String, Long>> {
-        // READ_MEDIA_IMAGES may be pre-granted to this privileged app; that is not enough to
-        // make a locked-screen query safe. Never touch MediaStore until after authentication.
         if (!allowPhotoPicking || !canUsePrivatePhotos() || !hasPhotoAccess()) return emptyList()
         val photos = mutableListOf<Pair<String, Long>>()
         runCatching {
@@ -558,10 +603,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
         return if (canUsePrivatePhotos()) photos else emptyList()
     }
 
-    /**
-     * Opened from the lock screen, applying goes back to it, as on iOS. Opened from the
-     * launcher, closing would look like a crash, so the switcher stays and says so instead.
-     */
     private var applying by mutableStateOf(false)
 
     private fun apply(lockScreen: LockScreen, tuning: CustomClocks.Tuning? = null,
@@ -755,10 +796,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The first time, the wallpaper already on the lock screen becomes the first saved lock
-     * screen, so the switcher never starts empty.
-     */
     private fun adoptCurrentWallpaper(store: GalleryStore) {
         if (store.lockScreens.isNotEmpty()) return
         val wm = WallpaperManager.getInstance(this)

@@ -11,6 +11,7 @@
     <string name="gallery_empty_summary">Choose a wallpaper, then make the clock and details your own.</string>
     <string name="gallery_active">Currently applied</string>
     <string name="gallery_back">Back</string>
+    <string name="gallery_wheel_home">All lock screens</string>
     <string name="gallery_delete">Delete lock screen</string>
     <string name="gallery_colour_value">Colour #%1$s</string>
     <string name="gallery_wallpaper_option">%1$s wallpaper %2$d</string>
