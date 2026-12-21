@@ -4,6 +4,7 @@
  */
 package org.lunaris.lockstyles.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -92,8 +94,8 @@ private val ThumbnailCorner = 28.dp
 private val SpinEasing = CubicBezierEasing(0.25f, 0.5f, 0.5f, 1f)
 
 private const val LOOP_PAGES = 100_000
-private const val SPIN_PAGES = 5
-private const val SPIN_MS = 1750
+private const val SPIN_PAGES = 3
+private const val SPIN_MS = 900
 private const val EXPAND_MS = 670
 private const val MAX_FLING_PAGES = 6
 private const val DETAIL_DELAY_MS = 200L
@@ -101,7 +103,7 @@ private const val COVER_MS = 900L
 private const val TAP_BEND_LIMIT = 0.5f
 private const val CHECK_BEND_LIMIT = 0.2f
 private const val FULL_BEND_SPEED = 3.3f
-private const val BEND_LAG_SECONDS = 0.12f
+private const val BEND_LAG_SECONDS = 0.08f
 private const val GAP_FRACTION = 0.054f
 private const val CORNER_FRACTION = 0.105f
 private const val CHECK_FRACTION = 0.13f
@@ -125,12 +127,7 @@ internal fun WheelScreen(
         store.addListener(listener)
         onDispose { store.removeListener(listener) }
     }
-    val lockScreens = remember(version, changes) {
-        val all = store.lockScreens
-        val hidden = store.hiddenIds
-        val current = store.currentId
-        all.filter { it.id !in hidden || it.id == current || it.id == focusId }.ifEmpty { all }
-    }
+    val lockScreens = remember(version, changes) { wheelEntries(store, focusId) }
     if (lockScreens.isEmpty()) {
         LaunchedEffect(Unit) { onHome(null) }
         Box(Modifier.fillMaxSize().background(WheelBackground))
@@ -174,7 +171,7 @@ internal fun WheelScreen(
         pager.currentPage == page && abs(pager.currentPageOffsetFraction) < 0.001f
 
     fun glideTo(page: Int) = scope.launch {
-        pager.animateScrollToPage(page, animationSpec = spring(stiffness = 300f))
+        pager.animateScrollToPage(page, animationSpec = spring(stiffness = 500f))
     }
 
     fun expandThen(page: Int, action: (() -> Unit)? = null) {
@@ -196,7 +193,8 @@ internal fun WheelScreen(
         if (zoom.value > 0f) animateZoom(0f)
     }
 
-    LaunchedEffect(lockScreens) {
+    LaunchedEffect(lockScreens, arrived) {
+        if (!arrived) return@LaunchedEffect
         LockScreenThumbnails.preload(context, lockScreens)
         preloaded = true
         captures++
@@ -261,10 +259,8 @@ internal fun WheelScreen(
 
         if (spins) LaunchedEffect(Unit) {
             try {
-                repeat(SPIN_PAGES + 2) { step ->
-                    itemAt(target - 1 + step)?.let { LockScreenThumbnails.load(context, it) }
-                }
-                scope.launch { reveal.animateTo(1f, tween(220)) }
+                loadSpin(context, lockScreens, target)
+                scope.launch { reveal.animateTo(1f, tween(120)) }
                 pager.animateScrollBy(-SPIN_PAGES * pitch, tween(SPIN_MS, easing = SpinEasing))
                 pager.scrollToPage(target)
             } finally {
@@ -352,8 +348,8 @@ internal fun WheelScreen(
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pager,
                     pagerSnapDistance = PagerSnapDistance.atMost(MAX_FLING_PAGES),
-                    decayAnimationSpec = exponentialDecay(frictionMultiplier = 1.2f),
-                    snapAnimationSpec = spring(Spring.DampingRatioNoBouncy, stiffness = 60f),
+                    decayAnimationSpec = exponentialDecay(frictionMultiplier = 1.6f),
+                    snapAnimationSpec = spring(Spring.DampingRatioNoBouncy, stiffness = 220f),
                 ),
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val scale = warp.baseScale(zoom.value)
@@ -502,6 +498,29 @@ internal fun WheelScreen(
                 Modifier.size(22.dp), tint = Color.White)
         }
     }
+}
+
+private fun wheelEntries(store: GalleryStore, focusId: String?): List<LockScreen> {
+    val all = store.lockScreens
+    val hidden = store.hiddenIds
+    val current = store.currentId
+    return all.filter { it.id !in hidden || it.id == current || it.id == focusId }.ifEmpty { all }
+}
+
+private suspend fun loadSpin(context: Context, lockScreens: List<LockScreen>, target: Int) {
+    coroutineScope {
+        (target - 1..target + SPIN_PAGES + 1)
+            .map { lockScreens[it.mod(lockScreens.size)] }
+            .distinct()
+            .forEach { launch { LockScreenThumbnails.load(context, it) } }
+    }
+}
+
+internal suspend fun warmWheel(context: Context, store: GalleryStore) {
+    val lockScreens = wheelEntries(store, null)
+    if (lockScreens.isEmpty()) return
+    loadSpin(context, lockScreens,
+        lockScreens.indexOfFirst { it.id == store.currentId }.coerceAtLeast(0))
 }
 
 private fun loopStart(count: Int): Int = LOOP_PAGES / 2 - (LOOP_PAGES / 2) % count

@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -137,6 +139,9 @@ class LockScreenGalleryActivity : ComponentActivity() {
         updateWindowForEntry()
         val store = GalleryStore.get(this)
         val generation = launchGeneration
+        if (!launchRequest.startInGallery && !launchRequest.startInClock) {
+            lifecycleScope.launch(Dispatchers.IO) { warmWheel(this@LockScreenGalleryActivity, store) }
+        }
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -152,7 +157,12 @@ class LockScreenGalleryActivity : ComponentActivity() {
         }
         setContent {
             if (initializing) {
-                LockStylesTheme { GalleryProgress(R.string.gallery_loading) }
+                var slow by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(LOADING_DELAY_MS)
+                    slow = true
+                }
+                if (slow) LockStylesTheme { GalleryProgress(R.string.gallery_loading) }
                 return@setContent
             }
             val request = launchRequest
@@ -829,6 +839,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
         private const val ACTION_LOCK_SCREEN_CLOCK =
             "org.lunaris.lockstyles.action.LOCK_SCREEN_CLOCK"
         private const val MAX_SHUFFLE = 30
+        private const val LOADING_DELAY_MS = 500L
         private const val FEATURED = 6
         private val applyMutex = Mutex()
     }
