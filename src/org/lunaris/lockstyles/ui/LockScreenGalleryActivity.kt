@@ -77,6 +77,7 @@ import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.HomeClockLayout
 import org.lunaris.lockstyles.LockScreen
 import org.lunaris.lockstyles.R
+import org.lunaris.lockstyles.SharedGallery
 import org.lunaris.lockstyles.Shortcuts
 import org.lunaris.lockstyles.StockClock
 import org.lunaris.lockstyles.wantsDepth
@@ -112,6 +113,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
         ) : Screen
         data class Switcher(val zoomIn: Boolean, val focusId: String? = null) : Screen
         data object Gallery : Screen
+        data object Shared : Screen
         data class Customise(
             val lockScreen: LockScreen,
             val isNew: Boolean,
@@ -180,6 +182,9 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     }
                 var version by remember { mutableStateOf(0) }
                 val morph = remember { CardMorph() }
+                val shared = remember {
+                    lazy { SharedGalleryState(SharedGallery.get(this@LockScreenGalleryActivity), lifecycleScope) }
+                }
                 val scope = rememberCoroutineScope()
                 val allowPhotoPicking = !deviceLocked
                 var importing by remember { mutableStateOf(false) }
@@ -357,6 +362,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             screen = Screen.Wheel(focusId = focusId)
                         }
                         Screen.Gallery -> closeGallery()
+                        Screen.Shared -> screen = Screen.Switcher(false)
                         is Screen.Customise -> screen = shown.origin()
                     }
                 }
@@ -395,10 +401,10 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             from is Screen.Wheel && to is Screen.Switcher ||
                                 from is Screen.Switcher && to is Screen.Wheel ->
                                 fadeIn(effects) togetherWith fadeOut(effects)
-                            to == Screen.Gallery ->
+                            to == Screen.Gallery || to == Screen.Shared ->
                                 (slideInVertically(spatial) { it / 3 } +
                                     fadeIn(effects)) togetherWith fadeOut(effects)
-                            from == Screen.Gallery && to is Screen.Switcher ->
+                            (from == Screen.Gallery || from == Screen.Shared) && to is Screen.Switcher ->
                                 fadeIn(effects) togetherWith
                                     (slideOutVertically(spatial) { it / 3 } +
                                         fadeOut(effects))
@@ -455,9 +461,21 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                 screen = Screen.Customise(lockScreen, isNew = false, openClock = true)
                             },
                             onExit = { if (!importing && !applying) finish() },
+                            onExplore = { if (!importing && !applying) screen = Screen.Shared },
                             canTransfer = !deviceLocked,
                         )
                         Screen.Gallery -> WallpaperGallery()
+                        Screen.Shared -> SharedGalleryScreen(
+                            state = shared.value,
+                            canAdd = !deviceLocked,
+                            onClose = { if (screen == current) screen = Screen.Switcher(false) },
+                            onView = { id ->
+                                if (screen == current) {
+                                    version++
+                                    screen = Screen.Switcher(false, focusId = id)
+                                }
+                            },
+                        )
                         is Screen.Customise -> CustomiseScreen(
                             initial = current.lockScreen,
                             isNew = current.isNew,

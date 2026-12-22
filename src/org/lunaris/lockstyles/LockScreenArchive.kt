@@ -284,7 +284,7 @@ class LockScreenArchive(private val context: Context) {
         const val MIME_TYPE = "application/zip"
         const val EXTENSION = ".lockscreen.zip"
         private const val FORMAT = "org.lunaris.lockstyles.lockscreen"
-        private const val VERSION = 2
+        internal const val VERSION = 2
         private const val MANIFEST = "lockscreen.json"
         private const val CLOCK_MANIFEST = "clock.json"
         private const val MAX_MANIFEST_BYTES = 1024 * 1024

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -130,6 +131,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -181,6 +183,8 @@ private val CardFrame = 6.dp
 private val PageGap = 12.dp
 private val OutlineWidth = 3.dp
 private const val SideCardScale = 0.84f
+private const val TopBarFixedWidth = 280
+private const val TopBarLabelWidth = 108
 private const val WARM_START_DELAY_MS = 900L
 
 private class CardAnchor {
@@ -198,6 +202,7 @@ internal fun SwitcherScreen(
     onDelete: (LockScreen) -> Unit,
     onClock: (LockScreen) -> Unit,
     onExit: () -> Unit,
+    onExplore: () -> Unit,
     canTransfer: Boolean = false,
     focusId: String? = null,
     morph: CardMorph,
@@ -368,6 +373,7 @@ internal fun SwitcherScreen(
                     modifier = chromeLayer,
                     onExit = { if (settled) onExit() },
                     onImport = { if (interactive()) transfer.import() },
+                    onExplore = { if (interactive() && !transfer.busy) onExplore() },
                     onEdit = ::startEditing,
                     onApply = { carousel.getOrNull(pager.currentPage)?.let { zoomOut(it, onApply) } },
                     onCancel = { finishEditing(save = false) },
@@ -835,6 +841,7 @@ private fun SwitcherTopBar(
     modifier: Modifier,
     onExit: () -> Unit,
     onImport: () -> Unit,
+    onExplore: () -> Unit,
     onEdit: () -> Unit,
     onApply: () -> Unit,
     onCancel: () -> Unit,
@@ -842,6 +849,9 @@ private fun SwitcherTopBar(
 ) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val configuration = LocalConfiguration.current
+    val compact = canImport &&
+        configuration.screenWidthDp < TopBarFixedWidth + TopBarLabelWidth * configuration.fontScale
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -863,12 +873,21 @@ private fun SwitcherTopBar(
             enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
             exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
         ) {
-            FilledTonalIconButton(
-                onClick = onImport,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.padding(end = 8.dp).size(40.dp),
-            ) {
-                Icon(Icons.Rounded.FolderOpen, stringResource(R.string.gallery_import_preset), Modifier.size(20.dp))
+            Row {
+                FilledTonalIconButton(
+                    onClick = onExplore,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.Explore, stringResource(R.string.shared_open), Modifier.size(20.dp))
+                }
+                FilledTonalIconButton(
+                    onClick = onImport,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, stringResource(R.string.gallery_import_preset), Modifier.size(20.dp))
+                }
             }
         }
         AnimatedVisibility(
@@ -876,8 +895,18 @@ private fun SwitcherTopBar(
             enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
             exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
         ) {
-            PillButton(stringResource(R.string.gallery_edit), onEdit, primary = false,
-                icon = Icons.Rounded.Edit, modifier = Modifier.padding(end = 8.dp))
+            if (compact) {
+                FilledTonalIconButton(
+                    onClick = onEdit,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.Edit, stringResource(R.string.gallery_edit), Modifier.size(20.dp))
+                }
+            } else {
+                PillButton(stringResource(R.string.gallery_edit), onEdit, primary = false,
+                    icon = Icons.Rounded.Edit, modifier = Modifier.padding(end = 8.dp))
+            }
         }
         AnimatedContent(
             targetState = editing,
