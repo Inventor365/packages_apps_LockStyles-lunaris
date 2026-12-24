@@ -503,7 +503,7 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
                 s(R.string.depthwall_auto_subject_summary), Keys.DEPTH_AUTO_SUBJECT,
                 enabled = depth && canEditLive) { enabled -> if (enabled) extract() },
             actionRow(s(R.string.depthwall_file_header_select_title),
-                subject ?: s(R.string.depthwall_file_header_select_summary),
+                subject?.takeIf { it.isNotEmpty() } ?: s(R.string.depthwall_file_header_select_summary),
                 enabled = depth && allowPhotoPicking && !savingSubject) {
                 pickSubject.launch(arrayOf("image/*"))
             },

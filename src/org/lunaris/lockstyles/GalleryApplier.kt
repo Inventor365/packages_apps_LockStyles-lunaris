@@ -148,6 +148,10 @@ object GalleryApplier {
         val deadline = SystemClock.uptimeMillis() + SUBJECT_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             val path = Settings.System.getString(resolver, DEPTH_SUBJECT)
+            if (path != null && path.isEmpty()) {
+                Log.i(TAG, "No depth subject in this wallpaper")
+                return false
+            }
             if (!path.isNullOrEmpty() && File(path).isFile && File(path).length() > 0) return true
             SystemClock.sleep(200)
         }
