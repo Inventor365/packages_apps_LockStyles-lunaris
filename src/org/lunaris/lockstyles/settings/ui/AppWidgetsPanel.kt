@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -125,6 +126,25 @@ private fun AppWidgetsPanel(onAdd: () -> Unit, onConfigure: (Int) -> Unit) {
                 onCheckedChange = { state.change("enable", it.toString()) },
             )
         }
+        item {
+            ModernSettingSwitch(
+                title = stringResource(R.string.app_widget_glass),
+                subtitle = stringResource(R.string.app_widget_glass_summary),
+                checked = state.blur,
+                enabled = state.connected,
+                onCheckedChange = { state.change("blur", it.toString()) },
+            )
+        }
+        item {
+            ModernSettingSwitch(
+                title = stringResource(R.string.app_widget_clear_background),
+                subtitle = stringResource(if (state.blur) R.string.app_widget_clear_background_glass
+                    else R.string.app_widget_clear_background_summary),
+                checked = state.clearBackground,
+                enabled = state.connected && !state.blur,
+                onCheckedChange = { state.change("clearBackground", it.toString()) },
+            )
+        }
         state.error?.let { failure ->
             item {
                 Text(stringResource(failure.messageResId), color = MaterialTheme.colorScheme.error)
@@ -143,8 +163,11 @@ private fun AppWidgetsPanel(onAdd: () -> Unit, onConfigure: (Int) -> Unit) {
         } else if (entries.isNotEmpty()) {
             item { Text(stringResource(WidgetR.string.app_widgets_select), style = MaterialTheme.typography.bodyMedium) }
             item {
-                AppWidgetGrid(Modifier.fillMaxWidth(), editing = true, selectedId = selected?.id ?: -1,
-                    onSelect = { selectedId = it })
+                val showBackdrop = state.blur || state.clearBackground
+                AppWidgetGrid(Modifier.fillMaxWidth()
+                    .then(if (showBackdrop) Modifier.clip(MaterialTheme.shapes.small) else Modifier),
+                    editing = true, selectedId = selected?.id ?: -1, onSelect = { selectedId = it },
+                    showBackdrop = showBackdrop)
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

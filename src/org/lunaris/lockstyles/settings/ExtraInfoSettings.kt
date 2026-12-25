@@ -45,6 +45,7 @@ data class ExtraInfoSettings(private val values: Map<String, String?> = emptyMap
                 Keys.EXTRA_INFO_FREEFORM,
                 Keys.EXTRA_INFO_SMALL_CLOCK,
                 Keys.EXTRA_INFO_SMALL_FREEFORM,
+                Keys.EXTRA_INFO_AOD,
                 Keys.EXTRA_INFO_BLUR,
                 Keys.EXTRA_INFO_BACKGROUND,
                 Keys.EXTRA_INFO_GLASS,

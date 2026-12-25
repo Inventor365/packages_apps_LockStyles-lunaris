@@ -405,7 +405,7 @@ private fun CustomiseContent(
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - aodProgress }) {
                     val computedBottom = ExtraInfoWallpaperLayer(shownBottom?.layoutBottom, wallpaper)
                     extraInfoBottom = computedBottom
-                    AppWidgetWallpaperLayer(computedBottom, shownBottom)
+                    AppWidgetWallpaperLayer(wallpaper, computedBottom, shownBottom)
                     IndependentInfoWallpaperLayer(wallpaper, fullScreen && !showAod,
                         small = previewClock.small && (previewDynamic || previewClock.face == 0))
                 }

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
@@ -120,6 +121,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -128,6 +130,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -176,8 +180,11 @@ fun wallpaperLabel(wallpaper: GalleryWallpaper): Int = when (wallpaper.kind) {
 
 private val CardCorner = 28.dp
 private val CardFrame = 6.dp
+private val PageGap = 12.dp
 private val OutlineWidth = 3.dp
 private const val SideCardScale = 0.84f
+private const val TopBarFixedWidth = 280
+private const val TopBarLabelWidth = 108
 private const val WARM_START_DELAY_MS = 900L
 
 private class CardAnchor {
@@ -185,7 +192,7 @@ private class CardAnchor {
 }
 
 @Composable
-fun SwitcherScreen(
+internal fun SwitcherScreen(
     store: GalleryStore,
     version: Int,
     zoomIn: Boolean,
@@ -195,7 +202,10 @@ fun SwitcherScreen(
     onDelete: (LockScreen) -> Unit,
     onClock: (LockScreen) -> Unit,
     onExit: () -> Unit,
+    onExplore: () -> Unit,
     canTransfer: Boolean = false,
+    focusId: String? = null,
+    morph: CardMorph,
 ) {
     val aspect = CustomClocks.geometry(LocalContext.current).aspect
     var changes by remember { mutableIntStateOf(0) }
@@ -214,7 +224,10 @@ fun SwitcherScreen(
         carousel.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
     }
     val latestCarousel = rememberUpdatedState(carousel)
-    val pager = rememberPagerState(initialPage = current) { latestCarousel.value.size }
+    val firstPage = remember {
+        carousel.indexOfFirst { it.id == focusId }.takeIf { it >= 0 } ?: current
+    }
+    val pager = rememberPagerState(initialPage = firstPage) { latestCarousel.value.size }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val zoom = remember { Animatable(if (zoomIn) 1f else 0f) }
@@ -228,34 +241,68 @@ fun SwitcherScreen(
     var pendingDelete by remember { mutableStateOf<LockScreen?>(null) }
     var renaming by remember { mutableStateOf<LockScreen?>(null) }
     var removingId by remember { mutableStateOf<String?>(null) }
-    var focusId by remember { mutableStateOf<String?>(null) }
-    val transfer = rememberLockScreenTransfer(canTransfer) { focusId = it.id }
+    var scrollToId by remember { mutableStateOf<String?>(null) }
+    val transfer = rememberLockScreenTransfer(canTransfer) { scrollToId = it.id }
 
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val settled by remember {
         derivedStateOf {
-            zoom.value == 0f && zooming == null && !editing &&
+            zoom.value == 0f && zooming == null && !editing && !morph.active &&
                 pendingDelete == null && removingId == null
         }
     }
     val hasCardBounds by remember { derivedStateOf { cardBounds != null } }
 
-    /** Read only from callbacks and draw code, so a swipe or zoom does not recompose the screen. */
     fun interactive() = settled && !pager.isScrollInProgress
     fun chrome() = (1f - zoom.value).coerceIn(0f, 1f)
 
-    LaunchedEffect(focusId, carousel) {
-        val index = carousel.indexOfFirst { it.id == focusId }
+    LaunchedEffect(scrollToId, carousel) {
+        val index = carousel.indexOfFirst { it.id == scrollToId }
         if (index >= 0) {
-            focusId = null
+            scrollToId = null
             pager.animateScrollToPage(index)
         }
     }
 
     LaunchedEffect(lockScreens.isEmpty()) {
         if (lockScreens.isEmpty()) zoom.snapTo(0f)
+    }
+
+    val density = LocalDensity.current
+    fun pose(): CardPose? {
+        if (pager.isScrollInProgress || editing) return null
+        val anchor = cardAnchor.coordinates?.takeIf { it.isAttached } ?: return null
+        val card = Rect(anchor.positionInRoot(),
+            Size(anchor.size.width.toFloat(), anchor.size.height.toFloat()))
+        val frame = with(density) { CardFrame.toPx() }
+        val spacing = with(density) { PageGap.toPx() }
+        val reach = (card.width + frame * 2f) * (1f + SideCardScale) / 2f + spacing
+        val sideSize = card.size * SideCardScale
+        val page = pager.currentPage
+        return CardPose(
+            listOf(-1, 0, 1).map { side ->
+                val bounds = if (side == 0) card else Rect(
+                    Offset(card.center.x + side * reach - sideSize.width / 2f,
+                        card.center.y - sideSize.height / 2f), sideSize)
+                CardSlot(latestCarousel.value.getOrNull(page + side), bounds)
+            },
+            with(density) { CardCorner.toPx() } / card.width,
+        )
+    }
+    DisposableEffect(morph) {
+        val departure = ::pose
+        val departureId = { latestCarousel.value.getOrNull(pager.currentPage)?.id }
+        morph.departure = departure
+        morph.departureId = departureId
+        onDispose {
+            if (morph.departure === departure) morph.departure = null
+            if (morph.departureId === departureId) morph.departureId = null
+        }
+    }
+    LaunchedEffect(hasCardBounds) {
+        if (hasCardBounds) morph.arrive(pose())
     }
 
     LaunchedEffect(hasCardBounds) {
@@ -305,7 +352,9 @@ fun SwitcherScreen(
         LockScreenThumbnails.preload(context, lockScreens)
         preloaded = true
     }
-    val thumbnailIdle = remember { { !pager.isScrollInProgress && zoom.value == 0f } }
+    val thumbnailIdle = remember {
+        { !pager.isScrollInProgress && zoom.value == 0f && !morph.active }
+    }
 
     CompositionLocalProvider(LocalThumbnailIdle provides thumbnailIdle) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -324,6 +373,7 @@ fun SwitcherScreen(
                     modifier = chromeLayer,
                     onExit = { if (settled) onExit() },
                     onImport = { if (interactive()) transfer.import() },
+                    onExplore = { if (interactive() && !transfer.busy) onExplore() },
                     onEdit = ::startEditing,
                     onApply = { carousel.getOrNull(pager.currentPage)?.let { zoomOut(it, onApply) } },
                     onCancel = { finishEditing(save = false) },
@@ -381,10 +431,12 @@ fun SwitcherScreen(
                                 key = { latestCarousel.value.getOrNull(it)?.id ?: it },
                                 contentPadding = PaddingValues(horizontal = sidePadding),
                                 pageSize = PageSize.Fixed(pageWidth),
-                                pageSpacing = 12.dp,
+                                pageSpacing = PageGap,
                                 verticalAlignment = Alignment.CenterVertically,
                                 userScrollEnabled = settled,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().graphicsLayer {
+                                    alpha = if (morph.active) 0f else 1f
+                                },
                             ) { page ->
                                 val lockScreen = latestCarousel.value.getOrNull(page) ?: return@HorizontalPager
                                 val isCurrent = page == pager.currentPage
@@ -469,7 +521,7 @@ fun SwitcherScreen(
                                                     .coerceIn(0f, 1f)
                                             }
                                             .drawBehind {
-                                                val strength = selection() * chrome()
+                                                val strength = selection() * chrome() * morph.chrome.value
                                                 if (strength <= 0f) return@drawBehind
                                                 val stroke = OutlineWidth.toPx()
                                                 drawRoundRect(
@@ -488,7 +540,9 @@ fun SwitcherScreen(
                                             else if (isCurrent) 1f else chrome()
                                         }) {
                                             if (isLive) {
-                                                val layer = rememberGraphicsLayer()
+                                                val layer = rememberGraphicsLayer().apply {
+                                                    compositingStrategy = CompositingStrategy.Offscreen
+                                                }
                                                 LockScreenCard(
                                                     wallpaper = lockScreen.wallpaper,
                                                     clock = lockScreen.dynamicClock?.takeIf { it.enabled }?.large
@@ -609,7 +663,8 @@ fun SwitcherScreen(
                                                     .align(Alignment.BottomCenter)
                                                     .padding(bottom = 16.dp)
                                                     .graphicsLayer {
-                                                        alpha = selection() * chrome() * (1f - maxOf(reveal(), saveReveal()))
+                                                        alpha = selection() * chrome() * morph.chrome.value *
+                                                            (1f - maxOf(reveal(), saveReveal()))
                                                     },
                                             )
                                         }
@@ -647,7 +702,7 @@ fun SwitcherScreen(
                     lockScreens = lockScreens,
                     width = warmWidth,
                     aspect = aspect,
-                    idle = { !pager.isScrollInProgress },
+                    idle = { !pager.isScrollInProgress && !morph.active },
                     offscreenX = fullWidth.toInt() * 2,
                 )
             }
@@ -786,6 +841,7 @@ private fun SwitcherTopBar(
     modifier: Modifier,
     onExit: () -> Unit,
     onImport: () -> Unit,
+    onExplore: () -> Unit,
     onEdit: () -> Unit,
     onApply: () -> Unit,
     onCancel: () -> Unit,
@@ -793,6 +849,9 @@ private fun SwitcherTopBar(
 ) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val configuration = LocalConfiguration.current
+    val compact = canImport &&
+        configuration.screenWidthDp < TopBarFixedWidth + TopBarLabelWidth * configuration.fontScale
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -814,12 +873,21 @@ private fun SwitcherTopBar(
             enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
             exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
         ) {
-            FilledTonalIconButton(
-                onClick = onImport,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.padding(end = 8.dp).size(40.dp),
-            ) {
-                Icon(Icons.Rounded.FolderOpen, stringResource(R.string.gallery_import_preset), Modifier.size(20.dp))
+            Row {
+                FilledTonalIconButton(
+                    onClick = onExplore,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.Explore, stringResource(R.string.shared_open), Modifier.size(20.dp))
+                }
+                FilledTonalIconButton(
+                    onClick = onImport,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, stringResource(R.string.gallery_import_preset), Modifier.size(20.dp))
+                }
             }
         }
         AnimatedVisibility(
@@ -827,8 +895,18 @@ private fun SwitcherTopBar(
             enter = fadeIn(effects) + scaleIn(spatial, initialScale = 0.85f),
             exit = fadeOut(effects) + scaleOut(spatial, targetScale = 0.85f),
         ) {
-            PillButton(stringResource(R.string.gallery_edit), onEdit, primary = false,
-                icon = Icons.Rounded.Edit, modifier = Modifier.padding(end = 8.dp))
+            if (compact) {
+                FilledTonalIconButton(
+                    onClick = onEdit,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                ) {
+                    Icon(Icons.Rounded.Edit, stringResource(R.string.gallery_edit), Modifier.size(20.dp))
+                }
+            } else {
+                PillButton(stringResource(R.string.gallery_edit), onEdit, primary = false,
+                    icon = Icons.Rounded.Edit, modifier = Modifier.padding(end = 8.dp))
+            }
         }
         AnimatedContent(
             targetState = editing,
@@ -1189,7 +1267,6 @@ private fun EditGrid(
         }
     }
 
-    /** Scrolls near the edges, and swaps the held card into the slot under its centre. */
     fun followDrag() {
         val id = draggingId ?: return
         if (moving) return

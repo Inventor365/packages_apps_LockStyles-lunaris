@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import org.lunaris.clockmaker.DynamicClockSettings
 import org.lunaris.lockstyles.GalleryWallpaper.Kind
 import org.lunaris.lockstyles.settings.ExtraInfoSettings
+import org.lunaris.lockstyles.settings.Keys
 
 /**
  * Applying a saved lock screen without the gallery UI: shared by the gallery activity and the
@@ -97,7 +98,8 @@ object LockScreenSetup {
             val path = store.importBitmap(bitmap) ?: return
             try {
                 store.saveInitial(LockScreen(store.newId(),
-                    GalleryWallpaper(Kind.PHOTO, photos = listOf(path)),
+                    GalleryWallpaper(Kind.PHOTO, photos = listOf(path),
+                        depth = Keys.DEPTH.read(context)),
                     clock = CustomClocks.appliedStyle(context, ClockStyle()),
                     dynamicClock = DynamicClocks.load(context),
                     extraInfo = ExtraInfoSettings.load(context)))

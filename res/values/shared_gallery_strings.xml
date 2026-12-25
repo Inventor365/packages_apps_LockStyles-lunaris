@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shared_title">Explore</string>
+    <string name="shared_open">Explore shared lock screens</string>
+    <string name="shared_summary">Lock screens and clocks made by other people. Add one, then make it your own.</string>
+    <string name="shared_search">Search designs</string>
+    <string name="shared_search_clear">Clear search</string>
+    <string name="shared_all">All</string>
+    <string name="shared_kind_lock_screen">Lock screen</string>
+    <string name="shared_kind_clock">Clock</string>
+    <string name="shared_kind_clock_summary">Adds this clock to a copy of your current lock screen.</string>
+    <string name="shared_author">by %1$s</string>
+    <string name="shared_design_description">%1$s by %2$s</string>
+    <string name="shared_design_added">Added</string>
+    <string name="shared_add">Add</string>
+    <string name="shared_adding">Adding…</string>
+    <string name="shared_view">View</string>
+    <string name="shared_added">Added to your lock screens</string>
+    <string name="shared_unlock">Unlock your phone to add designs</string>
+    <string name="shared_retry">Try again</string>
+    <string name="shared_offline">Couldn\'t refresh. Showing saved designs.</string>
+    <string name="shared_error_title">Couldn\'t load designs</string>
+    <string name="shared_error_summary">Check your internet connection, then try again.</string>
+    <string name="shared_unsupported_title">Update needed</string>
+    <string name="shared_unsupported_summary">These designs need a newer version of the ROM.</string>
+    <string name="shared_empty_title">No designs yet</string>
+    <string name="shared_empty_summary">Be the first to share a lock screen.</string>
+    <string name="shared_no_results">No designs match your search</string>
+    <plurals name="shared_hidden">
+        <item quantity="one">%1$d design needs a newer version of the ROM.</item>
+        <item quantity="other">%1$d designs need a newer version of the ROM.</item>
+    </plurals>
+    <string name="shared_add_error">Couldn\'t add this design. Check your connection and free storage. The font library also holds up to 32 fonts.</string>
+    <string name="shared_share">Share your design</string>
+    <string name="shared_share_summary">Swipe down on a lock screen to save it as a file, then follow the steps on GitHub to submit it.\n\nThe file includes your wallpaper photos, custom text, images and fonts. Everyone will be able to see and download them, so only share things you made or are allowed to share.</string>
+    <string name="shared_share_continue">Open guide</string>
+</resources>

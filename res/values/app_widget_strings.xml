@@ -2,6 +2,11 @@
 <resources>
     <string name="app_widget_browse">Preview, add, and arrange widgets from your apps</string>
     <string name="app_widget_show">Show app widgets</string>
+    <string name="app_widget_glass">Widget glass</string>
+    <string name="app_widget_glass_summary">Blur the wallpaper behind widget backgrounds. Follows the system blur strength and style.</string>
+    <string name="app_widget_clear_background">Remove widget backgrounds</string>
+    <string name="app_widget_clear_background_summary">Make widget backgrounds transparent</string>
+    <string name="app_widget_clear_background_glass">Widget glass already replaces widget backgrounds</string>
     <string name="app_widget_picker_summary">Choose a widget to add to your lock screen.</string>
     <string name="app_widget_search">Search apps and widgets</string>
     <string name="app_widget_count">Widgets: %1$d</string>

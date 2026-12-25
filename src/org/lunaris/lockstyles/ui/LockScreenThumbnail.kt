@@ -12,15 +12,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -36,6 +42,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -166,6 +173,7 @@ private const val REFRESH_SPREAD_MS = 1500L
 private const val FADE_MS = 220
 private const val COVER_HOLD_MS = 900L
 private const val PLACEHOLDER_HOLD_MS = 1300L
+private const val CAPTURE_START_MS = 500L
 
 private fun nowMinute() = System.currentTimeMillis() / 60_000L
 
@@ -216,6 +224,7 @@ internal fun LockScreenThumbnail(
         var looked by remember(lockScreen) { mutableStateOf(cached != null) }
         var rendering by remember(lockScreen) { mutableStateOf(false) }
         val fade = remember(lockScreen) { Animatable(if (cached != null) 1f else 0f) }
+        val active by remember(idle) { derivedStateOf { idle() } }
         val shown = image
         val needsRender = looked && (shown == null || shown.minute != minute ||
             shown.bitmap.width * 4 < width * 3)
@@ -239,7 +248,7 @@ internal fun LockScreenThumbnail(
             if (shown != null) fade.animateTo(1f, tween(FADE_MS))
         }
 
-        if (rendering) {
+        if (rendering && active) {
             val layer = rememberGraphicsLayer()
             LockScreenCard(
                 wallpaper = lockScreen.wallpaper,
@@ -285,6 +294,81 @@ internal fun CaptureThumbnail(lockScreen: LockScreen, layer: GraphicsLayer) {
             ?.let { LockScreenThumbnails.put(context, lockScreen, it, persist = false) }
         captureAfter(layer, FINAL_CAPTURE_MS - FIRST_CAPTURE_MS)
             ?.let { LockScreenThumbnails.put(context, lockScreen, it, persist = true) }
+    }
+}
+
+@Composable
+internal fun rememberThumbnail(lockScreen: LockScreen, captures: Int): ImageBitmap? {
+    val context = LocalContext.current
+    var image by remember(lockScreen.id) {
+        mutableStateOf(LockScreenThumbnails.latest(lockScreen)?.bitmap)
+    }
+    LaunchedEffect(lockScreen, captures) {
+        LockScreenThumbnails.load(context, lockScreen)?.let { image = it.bitmap }
+    }
+    return image
+}
+
+@Composable
+internal fun ThumbnailCapturer(
+    near: List<LockScreen>,
+    others: List<LockScreen>,
+    width: Dp,
+    height: Dp,
+    corner: Dp,
+    offscreenX: Int,
+    idle: () -> Boolean,
+    onCaptured: () -> Unit,
+) {
+    val context = LocalContext.current
+    val minute by rememberUpdatedState(currentMinute())
+    val finished = remember { mutableStateMapOf<LockScreen, Long>() }
+    val partial = remember { mutableSetOf<LockScreen>() }
+    val isIdle by remember(idle) { derivedStateOf { idle() } }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(isIdle) {
+        ready = false
+        if (isIdle) {
+            delay(CAPTURE_START_MS)
+            ready = true
+        }
+    }
+    if (!isIdle || !ready) return
+    val next = near.firstOrNull { finished[it] != minute }
+        ?: others.firstOrNull {
+            finished[it] == null && (it in partial || LockScreenThumbnails.latest(it) == null)
+        }
+        ?: return
+    key(next) {
+        val layer = rememberGraphicsLayer()
+        LockScreenCard(
+            wallpaper = next.wallpaper,
+            clock = next.dynamicClock?.takeIf { it.enabled }?.large ?: next.clock,
+            dynamicClock = next.dynamicClock?.enabled == true,
+            extraInfo = next.extraInfo,
+            depthSubject = next.depthSubject,
+            presetSettings = next.settings,
+            live = false,
+            fixedTime = false,
+            corner = corner,
+            modifier = Modifier
+                .offset { IntOffset(offscreenX, 0) }
+                .size(width, height)
+                .recordInto(layer),
+        )
+        LaunchedEffect(layer) {
+            captureAfter(layer, FIRST_CAPTURE_MS)?.let {
+                partial += next
+                LockScreenThumbnails.put(context, next, it, persist = false)
+                onCaptured()
+            }
+            captureAfter(layer, FINAL_CAPTURE_MS - FIRST_CAPTURE_MS)?.let {
+                LockScreenThumbnails.put(context, next, it, persist = true)
+                onCaptured()
+            }
+            partial -= next
+            finished[next] = minute
+        }
     }
 }
 

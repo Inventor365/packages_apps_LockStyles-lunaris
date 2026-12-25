@@ -386,6 +386,8 @@ fun WidgetsPage(back: () -> Unit, inSheet: Boolean = false, preview: LockScreen?
         }
         if (extraInfo) {
             group(null, listOf(
+                switchRow(s(R.string.show_on_aod_title), s(R.string.extra_info_aod_summary),
+                    Keys.EXTRA_INFO_AOD),
                 sliderRow(s(R.string.lockscreen_widgets_transparency_title), null,
                     Keys.WIDGETS_TRANSPARENCY, 0..100, unit = "%"),
             ))
@@ -501,7 +503,7 @@ fun DepthPage(back: () -> Unit, inSheet: Boolean = false,
                 s(R.string.depthwall_auto_subject_summary), Keys.DEPTH_AUTO_SUBJECT,
                 enabled = depth && canEditLive) { enabled -> if (enabled) extract() },
             actionRow(s(R.string.depthwall_file_header_select_title),
-                subject ?: s(R.string.depthwall_file_header_select_summary),
+                subject?.takeIf { it.isNotEmpty() } ?: s(R.string.depthwall_file_header_select_summary),
                 enabled = depth && allowPhotoPicking && !savingSubject) {
                 pickSubject.launch(arrayOf("image/*"))
             },

@@ -450,9 +450,7 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), previewShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
                         LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper, showDepth = true) {
-                            LockScreenWallpaper(wallpaper, Modifier.fillMaxSize().graphicsLayer {
-                                alpha = 1f - focusProgress
-                            })
+                            LockScreenWallpaper(wallpaper, Modifier.fillMaxSize())
                             MakerClockLayer(clock, tuning, wallpaper = wallpaper, selectedId = selectedId, onSelect = { selectedId = it },
                                 onMove = { id, x, y ->
                                     change(design.copy(elements = design.elements.map {
@@ -483,9 +481,7 @@ fun ClockMakerScreen(initial: ClockStyle, wallpaper: GalleryWallpaper, draftKey:
                                     }
                                 } },
                                 onPinchEnd = if (!fullScreenEditor) null else { { pinchBase = null } })
-                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - focusProgress }) {
-                                DepthWallpaperLayer(wallpaper)
-                            }
+                            DepthWallpaperLayer(wallpaper)
                         }
                     }
                 }
