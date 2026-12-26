@@ -64,7 +64,7 @@ public final class SpatialWallpaperProvider extends ContentProvider {
             }
             File subjectFile = new File(subject).getCanonicalFile();
             if (!subjectFile.isFile()) throw new IOException("Subject file missing");
-            String identity = "|scene-v3|" + subjectFile.length() + "|" + subjectFile.lastModified();
+            String identity = "|scene-v4|" + subjectFile.length() + "|" + subjectFile.lastModified();
             String key = digest(SpatialWallpaperScene.request(subjectFile.getPath(), wallpaper,
                     width, height, density, x, y).toString() + identity);
             String base = digest(SpatialWallpaperScene.request(subjectFile.getPath(), wallpaper,
@@ -135,7 +135,9 @@ public final class SpatialWallpaperProvider extends ContentProvider {
         try {
             if (SpatialSceneGenerator.wallpaperId(android.app.WallpaperManager.getInstance(storage))
                     != wallpaper) throw new IOException("Wallpaper changed");
-            File directory = new File(storage.getCacheDir(), "spatial-scenes-v3");
+            android.os.FileUtils.deleteContentsAndDir(
+                    new File(storage.getCacheDir(), "spatial-scenes-v3"));
+            File directory = new File(storage.getCacheDir(), "spatial-scenes-v4");
             if (!directory.isDirectory() && !directory.mkdirs()) {
                 throw new IOException("Cannot create spatial cache");
             }
