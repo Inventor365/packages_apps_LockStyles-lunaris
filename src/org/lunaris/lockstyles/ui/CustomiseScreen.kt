@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,13 +56,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -88,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -114,6 +114,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -128,11 +129,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -277,6 +280,8 @@ private fun CustomiseContent(
     }
     var showDynamicClock by rememberSaveable(initial.id) { mutableStateOf(false) }
     var showMaker by remember { mutableStateOf(false) }
+    val panel = rememberConfigPanelState()
+    var topBarHeight by remember { mutableIntStateOf(0) }
     var panelOpen by remember { mutableStateOf(openClock) }
     var tab by remember { mutableStateOf(if (openClock) CustomizerTab.CLOCK else CustomizerTab.WALLPAPER) }
     var appWidgets by remember { mutableStateOf(false) }
@@ -286,6 +291,22 @@ private fun CustomiseContent(
     var previewNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
     var autoSmallForNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
     fun openPanel(target: CustomizerTab) { tab = target; panelOpen = true }
+    fun toggleNotifications() {
+        previewNotifications = !previewNotifications
+        if (previewNotifications) {
+            if (!previewSmall && canPreviewSmall(dynamicClock, clock)) {
+                previewSmall = true
+                autoSmallForNotifications = true
+            }
+        } else if (autoSmallForNotifications) {
+            previewSmall = false
+            autoSmallForNotifications = false
+        }
+    }
+    fun selectSmallClock(small: Boolean) {
+        previewSmall = small
+        autoSmallForNotifications = false
+    }
     androidx.activity.compose.BackHandler(enabled = fullScreen) { fullScreen = false }
     androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { panelOpen = false }
     ImmersiveEffect(fullScreen)
@@ -331,7 +352,13 @@ private fun CustomiseContent(
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper,
+        val containerHeight = constraints.maxHeight
+        val previewModifier = Modifier.fillMaxSize()
+            .pointerInput(panelOpen) {
+                if (panelOpen) detectTapGestures { panelOpen = false }
+            }
+            .aboveConfigPanel(panel, { topBarHeight }, MaterialTheme.colorScheme.outlineVariant)
+        LockScreenPreviewLayout(previewModifier, depthWallpaper = wallpaper,
             depthSubject = effectiveDraftSubject, showDepth = true) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 LockScreenWallpaper(
@@ -426,7 +453,8 @@ private fun CustomiseContent(
         }
 
         if (!fullScreen) Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp,
+            Modifier.fillMaxWidth().onSizeChanged { topBarHeight = it.height }
+                .statusBarsPadding().padding(horizontal = 20.dp,
                 vertical = 12.dp).alpha(appear.value),
         ) {
             Pill(stringResource(android.R.string.cancel), primary = false, onCancel)
@@ -460,25 +488,30 @@ private fun CustomiseContent(
                 aod = previewAod,
                 onToggleAod = { previewAod = !previewAod },
                 notifications = previewNotifications,
-                onToggleNotifications = {
-                    val next = !previewNotifications
-                    previewNotifications = next
-                    if (next) {
-                        if (!previewSmall && canPreviewSmall(dynamicClock, clock)) {
-                            previewSmall = true
-                            autoSmallForNotifications = true
-                        }
-                    } else if (autoSmallForNotifications) {
-                        previewSmall = false
-                        autoSmallForNotifications = false
-                    }
-                },
+                onToggleNotifications = ::toggleNotifications,
                 showClockSize = !previewAod && canPreviewSmall(dynamicClock, clock),
                 smallClock = previewSmall,
-                onSelectSmallClock = {
-                    previewSmall = it
-                    autoSmallForNotifications = false
-                },
+                onSelectSmallClock = ::selectSmallClock,
+            )
+        }
+        AnimatedVisibility(
+            visible = panelOpen && !fullScreen && !panel.coversPreview &&
+                tab != CustomizerTab.WALLPAPER && tab != CustomizerTab.DEPTH,
+            modifier = Modifier.align(Alignment.BottomEnd)
+                .offset { IntOffset(0, -panel.occupiedHeight.roundToInt()) }
+                .padding(end = 12.dp, bottom = 16.dp),
+            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
+            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
+        ) {
+            PreviewModeRail(
+                aod = previewAod,
+                onToggleAod = { previewAod = !previewAod },
+                notifications = previewNotifications,
+                onToggleNotifications = ::toggleNotifications,
+                showClockSize = tab != CustomizerTab.CLOCK && !previewAod &&
+                    canPreviewSmall(dynamicClock, clock),
+                smallClock = previewSmall,
+                onSelectSmallClock = ::selectSmallClock,
             )
         }
         AnimatedVisibility(
@@ -510,15 +543,17 @@ private fun CustomiseContent(
         }
 
         val tabs = listOf(
-            CustomizerTabSpec(CustomizerTab.WALLPAPER, Icons.Rounded.Wallpaper, stringResource(wallpaperLabel(wallpaper))),
-            CustomizerTabSpec(CustomizerTab.CLOCK, Icons.Rounded.Schedule, stringResource(R.string.gallery_clock)),
-            CustomizerTabSpec(CustomizerTab.SHORTCUTS, Icons.Rounded.Bolt, stringResource(R.string.gallery_shortcuts)),
-            CustomizerTabSpec(CustomizerTab.DEPTH, Icons.Rounded.Layers, stringResource(R.string.gallery_depth)),
-            CustomizerTabSpec(CustomizerTab.WIDGETS, Icons.Rounded.Widgets, stringResource(R.string.gallery_widgets)),
-            CustomizerTabSpec(CustomizerTab.AVATAR, Icons.Rounded.AccountCircle, stringResource(R.string.aod_avatar_title)),
+            CustomizerTabSpec(CustomizerTab.WALLPAPER, stringResource(wallpaperLabel(wallpaper))),
+            CustomizerTabSpec(CustomizerTab.CLOCK, stringResource(R.string.gallery_clock)),
+            CustomizerTabSpec(CustomizerTab.SHORTCUTS, stringResource(R.string.gallery_shortcuts)),
+            CustomizerTabSpec(CustomizerTab.DEPTH, stringResource(R.string.gallery_depth)),
+            CustomizerTabSpec(CustomizerTab.WIDGETS, stringResource(R.string.gallery_widgets)),
+            CustomizerTabSpec(CustomizerTab.AVATAR, stringResource(R.string.aod_avatar_title)),
         )
         LockscreenConfigPanel(
+            state = panel,
             visible = panelOpen && !fullScreen,
+            containerHeight = containerHeight,
             tabs = tabs,
             selectedTab = tab,
             onTabChange = { tab = it },

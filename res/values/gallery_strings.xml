@@ -166,6 +166,7 @@
     <string name="aod_avatar_preview">AOD avatar preview</string>
     <string name="aod_avatar_summary">Your avatar appears while Always-On Display is active. These settings apply to all lock screen styles.</string>
     <string name="aod_avatar_save_failed">Could not save the avatar. Try another image.</string>
+    <string name="gallery_panel_resize">Resize panel</string>
     <string name="gallery_preview_aod">Always-on display preview</string>
     <string name="gallery_preview_notifications">Sample notifications</string>
     <string name="gallery_preview_notif_first_app">Messages</string>
