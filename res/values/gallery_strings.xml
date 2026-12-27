@@ -102,6 +102,7 @@
     <string name="gallery_clock_album_art">Colour from album art</string>
     <string name="gallery_clock_aod_animation">Animate on always-on display</string>
     <string name="gallery_clock_wobble">Wobble while charging</string>
+    <string name="gallery_clock_jelly">Jelly animation for clock and info widgets</string>
     <string name="gallery_clock_weather">Weather</string>
     <string name="gallery_clock_weather_condition">Weather condition</string>
     <string name="gallery_shortcuts">Shortcuts</string>

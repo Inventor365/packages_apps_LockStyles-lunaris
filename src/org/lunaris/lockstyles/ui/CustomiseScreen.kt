@@ -1165,6 +1165,7 @@ internal fun ClockSheet(
                 }
             }
         }
+        var jelly by Keys.CLOCK_JELLY.state()
         if (clock.face > 0 || layoutSize != null) {
             val sectionSpatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
             val sectionEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -1250,6 +1251,7 @@ internal fun ClockSheet(
             TuningSwitch(stringResource(R.string.gallery_clock_wobble), tuning.wobbleOnCharge) {
                 onTuning(tuning.copy(wobbleOnCharge = it))
             }
+            TuningSwitch(stringResource(R.string.gallery_clock_jelly), jelly) { jelly = it }
             TuningSwitch(stringResource(R.string.gallery_clock_weather), tuning.weather) {
                 onTuning(tuning.copy(weather = it))
             }
@@ -1263,6 +1265,7 @@ internal fun ClockSheet(
                 stringResource(R.string.gallery_clock_small)), if (clock.small) 1 else 0) {
                 onChange(clock.copy(small = it == 1))
             }
+            TuningSwitch(stringResource(R.string.gallery_clock_jelly), jelly) { jelly = it }
         }
     }
     }
