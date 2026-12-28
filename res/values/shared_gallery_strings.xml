@@ -6,6 +6,21 @@
     <string name="shared_search">Search designs</string>
     <string name="shared_search_clear">Clear search</string>
     <string name="shared_all">All</string>
+    <string name="shared_sort_newest">Newest</string>
+    <string name="shared_sort_downloads">Most downloaded</string>
+    <string name="shared_sort_stars">Most starred</string>
+    <string name="shared_star">Star</string>
+    <string name="shared_starred">Starred</string>
+    <string name="shared_star_count">%1$s · %2$s</string>
+    <string name="shared_counts_description">%1$s, %2$s, %3$s</string>
+    <plurals name="shared_downloads">
+        <item quantity="one">%1$s download</item>
+        <item quantity="other">%1$s downloads</item>
+    </plurals>
+    <plurals name="shared_stars">
+        <item quantity="one">%1$s star</item>
+        <item quantity="other">%1$s stars</item>
+    </plurals>
     <string name="shared_kind_lock_screen">Lock screen</string>
     <string name="shared_kind_clock">Clock</string>
     <string name="shared_kind_clock_summary">Adds this clock to a copy of your current lock screen.</string>

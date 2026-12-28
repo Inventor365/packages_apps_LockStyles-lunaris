@@ -35,8 +35,10 @@ class SharedGallery private constructor(private val context: Context) {
     private val directory = File(context.cacheDir, "shared_gallery")
     private val previewDirectory = File(directory, "previews")
     private val index = File(directory, "index.json")
+    private val stats = File(directory, "stats.json")
     private val refreshing = Mutex()
     private val adding = Mutex()
+    private val counting = Mutex()
     private val previewSlots = Semaphore(MAX_PREVIEW_DOWNLOADS)
     private val previews = object : LruCache<String, Bitmap>(MAX_PREVIEW_MEMORY) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -52,7 +54,7 @@ class SharedGallery private constructor(private val context: Context) {
             val known = runCatching { SharedCatalogue.parse(index.readText()) }.getOrNull()
             val tag = prefs.getString(KEY_TAG, null)?.takeIf { known != null }
             val body = ByteArrayOutputStream()
-            val response = download(INDEX, body, MAX_INDEX_BYTES, tag) { worker.ensureActive() }
+            val response = download(BASE_URL + INDEX, body, MAX_INDEX_BYTES, tag) { worker.ensureActive() }
             if (response.unchanged && known != null) return@withLock known
             val text = body.toString(Charsets.UTF_8)
             val catalogue = SharedCatalogue.parse(text)
@@ -62,6 +64,64 @@ class SharedGallery private constructor(private val context: Context) {
             previewDirectory.listFiles()?.forEach { if (it.extension == "webp" && it.name !in current) it.delete() }
             catalogue
         }
+    }
+
+    suspend fun cachedStats(): SharedStats? = withContext(Dispatchers.IO) {
+        runCatching { SharedStats.parse(stats.readText(), includedStars()) }.getOrNull()
+    }
+
+    suspend fun refreshStats(): SharedStats = withContext(Dispatchers.IO) {
+        val worker = coroutineContext
+        counting.withLock {
+            val body = ByteArrayOutputStream()
+            download(STATS_URL, body, MAX_INDEX_BYTES) { worker.ensureActive() }
+            val text = body.toString(Charsets.UTF_8)
+            if (runCatching { stats.readText() }.getOrNull() != text) {
+                val sent = flagged(KEY_STAR_SENT)
+                SharedStats.parse(text, sent)
+                replace(stats, text.toByteArray(Charsets.UTF_8))
+                prefs.edit().putStringSet(KEY_STARS_INCLUDED, sent).apply()
+            }
+            SharedStats.parse(text, includedStars())
+        }
+    }
+
+    fun starred(): Set<String> = flagged(KEY_STARRED)
+
+    fun setStarred(id: String, starred: Boolean) {
+        prefs.edit().putBoolean(KEY_STARRED + id, starred).apply()
+    }
+
+    /** Sends the stars and downloads that are not counted yet. [ids] are the designs that have counters. */
+    suspend fun sendCounts(ids: Set<String>) = withContext(Dispatchers.IO) {
+        val worker = coroutineContext
+        counting.withLock {
+            for (id in ids) {
+                val starred = prefs.getBoolean(KEY_STARRED + id, false)
+                if (starred != prefs.getBoolean(KEY_STAR_SENT + id, false) &&
+                    hit(if (starred) "counter-stars" else "counter-unstars", id) { worker.ensureActive() }) {
+                    prefs.edit().putBoolean(KEY_STAR_SENT + id, starred).apply()
+                }
+                if (prefs.getBoolean(KEY_DOWNLOAD_PENDING + id, false) &&
+                    hit("counter-downloads", id) { worker.ensureActive() }) {
+                    prefs.edit().putBoolean(KEY_DOWNLOAD_PENDING + id, false).apply()
+                }
+            }
+        }
+    }
+
+    private fun hit(counter: String, id: String, checkActive: () -> Unit): Boolean = try {
+        download("$COUNTER_URL$counter/$id", ByteArrayOutputStream(), MAX_COUNTER_BYTES, checkActive = checkActive)
+        true
+    } catch (e: IOException) {
+        Log.w(TAG, "Could not count $counter of $id", e)
+        false
+    }
+
+    private fun includedStars(): Set<String> = prefs.getStringSet(KEY_STARS_INCLUDED, null).orEmpty()
+
+    private fun flagged(prefix: String): Set<String> = prefs.all.mapNotNullTo(mutableSetOf()) { (key, value) ->
+        if (key.startsWith(prefix) && value == true) key.removePrefix(prefix) else null
     }
 
     fun releasePreviews() = previews.evictAll()
@@ -77,7 +137,7 @@ class SharedGallery private constructor(private val context: Context) {
                     val file = previewFile(design)
                     val bitmap = decode(file) ?: run {
                         val body = ByteArrayOutputStream()
-                        download(design.preview, body, MAX_PREVIEW_BYTES) { worker.ensureActive() }
+                        download(BASE_URL + design.preview, body, MAX_PREVIEW_BYTES) { worker.ensureActive() }
                         val bytes = body.toByteArray()
                         if (sha256(bytes) != design.previewSha256) throw IOException("Preview does not match")
                         replace(file, bytes)
@@ -115,7 +175,7 @@ class SharedGallery private constructor(private val context: Context) {
                             onProgress((total.toFloat() / design.size).coerceIn(0f, 1f))
                         }
                     }
-                    download(design.file, output, design.size) { worker.ensureActive() }
+                    download(BASE_URL + design.file, output, design.size) { worker.ensureActive() }
                 }
                 if (pending.length() != design.size || hex(hash.digest()) != design.sha256) {
                     throw IOException("Design does not match")
@@ -123,7 +183,9 @@ class SharedGallery private constructor(private val context: Context) {
                 val imported = archive.import(Uri.fromFile(pending)) { worker.ensureActive() }
                 val lockScreen = if (imported.name != null) imported else
                     imported.copy(name = LockScreen.cleanName(design.name)).also { store.save(it) }
-                prefs.edit().putString(KEY_ADDED + design.id, lockScreen.id).apply()
+                val edit = prefs.edit().putString(KEY_ADDED + design.id, lockScreen.id)
+                if (!prefs.contains(KEY_ADDED + design.id)) edit.putBoolean(KEY_DOWNLOAD_PENDING + design.id, true)
+                edit.apply()
                 lockScreen
             } finally {
                 pending.delete()
@@ -140,10 +202,10 @@ class SharedGallery private constructor(private val context: Context) {
 
     private class Response(val unchanged: Boolean, val tag: String?)
 
-    private fun download(path: String, output: OutputStream, limit: Long, tag: String? = null,
+    private fun download(url: String, output: OutputStream, limit: Long, tag: String? = null,
         checkActive: () -> Unit): Response {
         checkActive()
-        val connection = URL(BASE_URL + path).openConnection() as HttpURLConnection
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
@@ -200,12 +262,19 @@ class SharedGallery private constructor(private val context: Context) {
         const val CONTRIBUTE_URL = "https://github.com/Lunaris-AOSP/Shared_Lock/blob/main/CONTRIBUTING.md"
         private const val BASE_URL = "https://raw.githubusercontent.com/Lunaris-AOSP/Shared_Lock/main/"
         private const val INDEX = "index.json"
+        private const val STATS_URL = "https://raw.githubusercontent.com/Lunaris-AOSP/Shared_Lock/stats/stats.json"
+        private const val COUNTER_URL = "https://github.com/Lunaris-AOSP/Shared_Lock/releases/download/"
         private const val TAG = "SharedGallery"
         private const val KEY_TAG = "index_tag"
         private const val KEY_ADDED = "added:"
+        private const val KEY_STARRED = "starred:"
+        private const val KEY_STAR_SENT = "star_sent:"
+        private const val KEY_STARS_INCLUDED = "stars_included"
+        private const val KEY_DOWNLOAD_PENDING = "download_pending:"
         private const val DOWNLOAD = "download_"
         private const val TIMEOUT_MS = 15_000
         private const val MAX_INDEX_BYTES = 4L * 1024 * 1024
+        private const val MAX_COUNTER_BYTES = 64L
         private const val MAX_PREVIEW_BYTES = 1024L * 1024
         private const val MAX_PREVIEW_SIDE = 2048
         private const val MAX_PREVIEW_MEMORY = 32 * 1024 * 1024

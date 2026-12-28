@@ -9,6 +9,7 @@ package org.lunaris.lockstyles.ui
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.icu.text.CompactDecimalFormat
 import android.net.Uri
 import android.text.format.Formatter
 import android.util.Log
@@ -50,9 +51,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -93,6 +97,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -108,14 +113,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.lunaris.lockstyles.R
 import org.lunaris.lockstyles.SharedCatalogue
+import org.lunaris.lockstyles.SharedCount
 import org.lunaris.lockstyles.SharedDesign
 import org.lunaris.lockstyles.SharedGallery
+import org.lunaris.lockstyles.SharedStats
 import org.lunaris.lockstyles.UnsupportedCatalogueException
 import org.lunaris.lockstyles.settings.ui.components.squishable
 
 private const val PREVIEW_ASPECT = 0.46f
 private const val PREVIEW_RETRY_MS = 5_000L
 private const val MAX_PREVIEW_RETRY_MS = 60_000L
+
+private enum class SharedSort(val label: Int) {
+    NEWEST(R.string.shared_sort_newest),
+    DOWNLOADS(R.string.shared_sort_downloads),
+    STARS(R.string.shared_sort_stars),
+}
 
 @Stable
 internal class SharedGalleryState(val gallery: SharedGallery, private val scope: CoroutineScope) {
@@ -128,6 +141,10 @@ internal class SharedGalleryState(val gallery: SharedGallery, private val scope:
         private set
     var added by mutableStateOf(emptyMap<String, String>())
         private set
+    var stats by mutableStateOf(SharedStats.EMPTY)
+        private set
+    var starred by mutableStateOf(emptySet<String>())
+        private set
     var addingId by mutableStateOf<String?>(null)
         private set
     var progress by mutableFloatStateOf(0f)
@@ -138,8 +155,13 @@ internal class SharedGalleryState(val gallery: SharedGallery, private val scope:
         failure = null
         try {
             added = gallery.addedLockScreens()
-            if (catalogue == null) catalogue = gallery.cached()
+            starred = gallery.starred()
+            if (catalogue == null) {
+                gallery.cachedStats()?.let { stats = it }
+                catalogue = gallery.cached()
+            }
             catalogue = gallery.refresh()
+            loadStats()
         } catch (e: CancellationException) {
             throw e
         } catch (e: UnsupportedCatalogueException) {
@@ -151,6 +173,23 @@ internal class SharedGalleryState(val gallery: SharedGallery, private val scope:
         } finally {
             loads--
         }
+    }
+
+    private suspend fun loadStats() {
+        try {
+            stats = gallery.refreshStats()
+            gallery.sendCounts(stats.ids)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SharedGallery", "Could not load the downloads and stars", e)
+        }
+    }
+
+    fun toggleStar(design: SharedDesign) {
+        gallery.setStarred(design.id, design.id !in starred)
+        starred = gallery.starred()
+        scope.launch { gallery.sendCounts(stats.ids) }
     }
 
     fun retry() {
@@ -166,6 +205,7 @@ internal class SharedGalleryState(val gallery: SharedGallery, private val scope:
                 gallery.add(design) { progress = it }
                 added = gallery.addedLockScreens()
                 onFinished(true)
+                scope.launch { gallery.sendCounts(stats.ids) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -189,6 +229,7 @@ internal fun SharedGalleryScreen(
     val gallery = state.gallery
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var sort by rememberSaveable { mutableStateOf(SharedSort.NEWEST) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var sharing by rememberSaveable { mutableStateOf(false) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -251,6 +292,10 @@ internal fun SharedGalleryScreen(
             else -> SharedDesignGrid(
                 catalogue = catalogue,
                 gallery = gallery,
+                stats = state.stats,
+                starred = state.starred,
+                sort = sort,
+                onSort = { sort = it },
                 added = state.added.keys,
                 offline = state.failure != null,
                 query = query,
@@ -268,6 +313,9 @@ internal fun SharedGalleryScreen(
         SharedDesignSheet(
             design = design,
             gallery = gallery,
+            count = state.stats.of(design.id, design.id in state.starred),
+            starred = design.id in state.starred,
+            onStar = { state.toggleStar(design) },
             canAdd = canAdd,
             addedId = state.added[design.id],
             busy = state.addingId != null,
@@ -312,6 +360,10 @@ internal fun SharedGalleryScreen(
 private fun SharedDesignGrid(
     catalogue: SharedCatalogue,
     gallery: SharedGallery,
+    stats: SharedStats,
+    starred: Set<String>,
+    sort: SharedSort,
+    onSort: (SharedSort) -> Unit,
     added: Set<String>,
     offline: Boolean,
     query: String,
@@ -322,8 +374,14 @@ private fun SharedDesignGrid(
     onSelect: (SharedDesign) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val designs = remember(catalogue, query, category) {
-        catalogue.designs.filter { (category == null || it.category == category) && it.matches(query) }
+    val designs = remember(catalogue, query, category, sort, stats, starred) {
+        val matching = catalogue.designs.filter { (category == null || it.category == category) && it.matches(query) }
+        fun count(design: SharedDesign) = stats.of(design.id, design.id in starred)
+        when (sort) {
+            SharedSort.NEWEST -> matching
+            SharedSort.DOWNLOADS -> matching.sortedByDescending { count(it)?.downloads ?: 0L }
+            SharedSort.STARS -> matching.sortedByDescending { count(it)?.stars ?: 0L }
+        }
     }
     val fullWidth: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan =
         { GridItemSpan(maxLineSpan) }
@@ -355,6 +413,16 @@ private fun SharedDesignGrid(
                 }
             }
         }
+        if (stats.ids.isNotEmpty()) {
+            item(key = "sort", span = fullWidth) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SharedSort.entries, key = { it.name }) { entry ->
+                        FilterChip(sort == entry, { onSort(entry) },
+                            { Text(stringResource(entry.label)) }, shape = CircleShape)
+                    }
+                }
+            }
+        }
         if (offline) {
             item(key = "offline", span = fullWidth) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large) {
@@ -377,7 +445,8 @@ private fun SharedDesignGrid(
             }
         }
         items(designs, key = { "design:${it.id}" }, contentType = { "design" }) { design ->
-            SharedDesignCard(design, gallery, design.id in added, { onSelect(design) }, Modifier.animateItem())
+            SharedDesignCard(design, gallery, stats.of(design.id, design.id in starred), design.id in starred,
+                design.id in added, { onSelect(design) }, Modifier.animateItem())
         }
         if (catalogue.unsupported > 0) {
             item(key = "unsupported", span = fullWidth) {
@@ -417,16 +486,42 @@ private fun SharedSearchField(query: String, onQuery: (String) -> Unit) {
 }
 
 @Composable
+private fun compactNumber(value: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(locale) {
+        CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
+    }
+    return format.format(value)
+}
+
+@Composable
+private fun countText(plural: Int, value: Long): String =
+    pluralStringResource(plural, value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), compactNumber(value))
+
+@Composable
+private fun SharedCountLabel(icon: ImageVector, value: Long, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Text(compactNumber(value), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
 private fun SharedDesignCard(
     design: SharedDesign,
     gallery: SharedGallery,
+    count: SharedCount?,
+    starred: Boolean,
     added: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interactions = remember { MutableInteractionSource() }
-    val label = if (design.author.isEmpty()) design.name
+    val title = if (design.author.isEmpty()) design.name
         else stringResource(R.string.shared_design_description, design.name, design.author)
+    val label = if (count == null) title else stringResource(R.string.shared_counts_description, title,
+        countText(R.plurals.shared_downloads, count.downloads), countText(R.plurals.shared_stars, count.stars))
     val addedLabel = stringResource(R.string.shared_design_added)
     Card(
         onClick = onClick,
@@ -457,6 +552,14 @@ private fun SharedDesignCard(
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Text(design.author, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            if (count != null) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SharedCountLabel(Icons.Rounded.Download, count.downloads, muted)
+                    SharedCountLabel(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, count.stars,
+                        if (starred) MaterialTheme.colorScheme.primary else muted)
+                }
+            }
         }
     }
 }
@@ -487,6 +590,9 @@ private fun SharedPreview(design: SharedDesign, gallery: SharedGallery, modifier
 private fun SharedDesignSheet(
     design: SharedDesign,
     gallery: SharedGallery,
+    count: SharedCount?,
+    starred: Boolean,
+    onStar: () -> Unit,
     canAdd: Boolean,
     addedId: String?,
     busy: Boolean,
@@ -522,6 +628,27 @@ private fun SharedDesignSheet(
                 .filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (count != null) {
+                    Text(countText(R.plurals.shared_downloads, count.downloads),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                }
+                val action = stringResource(if (starred) R.string.shared_starred else R.string.shared_star)
+                FilterChip(
+                    selected = starred,
+                    onClick = onStar,
+                    label = {
+                        Text(if (count == null) action
+                            else stringResource(R.string.shared_star_count, action, compactNumber(count.stars)))
+                    },
+                    leadingIcon = {
+                        Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, null, Modifier.size(18.dp))
+                    },
+                    shape = CircleShape,
+                )
+            }
             val note = when {
                 addedId != null -> null
                 !canAdd -> R.string.shared_unlock
