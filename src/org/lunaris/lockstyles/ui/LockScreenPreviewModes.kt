@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.ButtonGroupDefaults
@@ -124,19 +125,13 @@ internal fun PreviewModeToolbar(
                 checked = aod,
                 icon = Icons.Rounded.Bedtime,
                 label = stringResource(R.string.gallery_preview_aod),
-                onToggle = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleAod()
-                },
+                onToggle = onToggleAod,
             )
             PreviewModeIconToggle(
                 checked = notifications,
                 icon = if (notifications) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications,
                 label = stringResource(R.string.gallery_preview_notifications),
-                onToggle = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleNotifications()
-                },
+                onToggle = onToggleNotifications,
             )
             AnimatedVisibility(
                 visible = showClockSize,
@@ -203,6 +198,40 @@ internal fun PreviewModeToolbar(
     }
 }
 
+@Composable
+internal fun PreviewModeRail(
+    aod: Boolean,
+    onToggleAod: () -> Unit,
+    notifications: Boolean,
+    onToggleNotifications: () -> Unit,
+    showClockSize: Boolean,
+    smallClock: Boolean,
+    onSelectSmallClock: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(27.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(5.dp)) {
+            PreviewModeIconToggle(aod, Icons.Rounded.Bedtime,
+                stringResource(R.string.gallery_preview_aod), onToggleAod)
+            PreviewModeIconToggle(notifications,
+                if (notifications) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications,
+                stringResource(R.string.gallery_preview_notifications), onToggleNotifications,
+                Modifier.padding(top = 4.dp))
+            AnimatedVisibility(showClockSize) {
+                PreviewModeIconToggle(smallClock, Icons.Rounded.FormatSize,
+                    stringResource(R.string.extra_info_clock_small), { onSelectSmallClock(!smallClock) },
+                    Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PreviewModeIconToggle(
@@ -210,7 +239,9 @@ private fun PreviewModeIconToggle(
     icon: ImageVector,
     label: String,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val spatialDp = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
@@ -227,11 +258,14 @@ private fun PreviewModeIconToggle(
         label = "preview_toggle_tint",
     )
     Surface(
-        onClick = onToggle,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggle()
+        },
         shape = RoundedCornerShape(corner),
         color = container,
         interactionSource = interactions,
-        modifier = Modifier
+        modifier = modifier
             .size(44.dp)
             .squishable(interactions, scaleDown = 0.92f)
             .semantics {

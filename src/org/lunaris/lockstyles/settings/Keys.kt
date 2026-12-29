@@ -12,6 +12,7 @@ import org.lunaris.lockstyles.settings.LockSetting.Num
 import org.lunaris.lockstyles.settings.LockSetting.Text
 import org.lunaris.lockstyles.settings.Table.SECURE
 import org.lunaris.lockstyles.settings.Table.SYSTEM
+import org.lunaris.clockmaker.ClockJellySettings
 import org.lunaris.clockmaker.DynamicClockSettings
 
 /**
@@ -51,6 +52,7 @@ object Keys {
     // The clock's style, colours, size and animations are the gallery's, in CustomClocks.
     val NOTIFICATIONS_ABOVE_CLOCK = Bool(SECURE, "lock_screen_notifications_above_clock", false)
     val DYNAMIC_CLOCK = Bool(SECURE, DynamicClockSettings.ENABLED, false)
+    val CLOCK_JELLY = Bool(SECURE, ClockJellySettings.ENABLED, true)
     val AOD_IMAGE = Bool(SYSTEM, "custom_aod_image_enabled", false)
     val AOD_IMAGE_URI = Text(SYSTEM, "custom_aod_image_uri", null)
 

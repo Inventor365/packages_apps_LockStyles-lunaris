@@ -41,6 +41,38 @@ data class SharedDesign(
 
 data class SharedCategory(val id: String, val name: String)
 
+data class SharedCount(val downloads: Long, val stars: Long)
+
+/** Published totals, and the stars of this phone that they already include. */
+data class SharedStats(private val counts: Map<String, SharedCount>, private val included: Set<String>) {
+    val ids: Set<String> get() = counts.keys
+
+    fun of(id: String, starred: Boolean): SharedCount? {
+        val count = counts[id] ?: return null
+        val own = if (starred) 1L else 0L
+        val counted = if (id in included) 1L else 0L
+        return count.copy(stars = (count.stars + own - counted).coerceAtLeast(own))
+    }
+
+    companion object {
+        private const val SCHEMA = 1
+        val EMPTY = SharedStats(emptyMap(), emptySet())
+
+        fun parse(text: String, included: Set<String>): SharedStats {
+            val json = JSONObject(text)
+            if (json.getInt("schema") > SCHEMA) return EMPTY
+            val designs = json.getJSONObject("designs")
+            val counts = mutableMapOf<String, SharedCount>()
+            for (id in designs.keys()) {
+                val entry = designs.optJSONObject(id) ?: continue
+                counts[id] = SharedCount(entry.optLong("downloads").coerceAtLeast(0),
+                    entry.optLong("stars").coerceAtLeast(0))
+            }
+            return SharedStats(counts, included)
+        }
+    }
+}
+
 class UnsupportedCatalogueException : Exception("Unsupported catalogue")
 
 data class SharedCatalogue(
