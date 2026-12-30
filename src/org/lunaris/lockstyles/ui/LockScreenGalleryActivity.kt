@@ -32,7 +32,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -56,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -428,13 +432,16 @@ class LockScreenGalleryActivity : ComponentActivity() {
                                     screen = Screen.Switcher(zoomIn = false, focusId = pose?.focusId)
                                 }
                             },
-                            onApply = { lockScreen ->
+                            onApply = { lockScreen, animation ->
                                 apply(lockScreen, fromSwitcher = true,
                                     closeWhenApplied = request.fromLockScreen,
+                                    animation = animation,
                                     onFinished = { version++ })
                             },
                             onCustomise = {
-                                screen = Screen.Customise(it, isNew = false, fromWheel = true)
+                                if (!applying) {
+                                    screen = Screen.Customise(it, isNew = false, fromWheel = true)
+                                }
                             },
                         )
                         is Screen.Switcher -> SwitcherScreen(
@@ -521,7 +528,14 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         WallpaperGallery(isReplacing = true)
                     }
                 }
-                if (importing || applying) {
+                if (applying && !applyingSlowly) {
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    })
+                }
+                if (importing || applyingSlowly) {
                     GalleryProgress(if (importing) R.string.gallery_loading
                         else R.string.gallery_saving)
                 }
@@ -632,12 +646,14 @@ class LockScreenGalleryActivity : ComponentActivity() {
     }
 
     private var applying by mutableStateOf(false)
+    private var applyingSlowly by mutableStateOf(false)
 
     private fun apply(lockScreen: LockScreen, tuning: CustomClocks.Tuning? = null,
             updateWallpaper: Boolean = true, closeWhenApplied: Boolean = launchRequest.fromLockScreen,
             updateBaseClock: Boolean = true,
             fromSwitcher: Boolean = false,
             depthSubjectCleared: Boolean = false,
+            animation: Job? = null,
             onFinished: () -> Unit = {},
             onApplied: () -> Unit = {}) {
         if (applying) return
@@ -647,6 +663,13 @@ class LockScreenGalleryActivity : ComponentActivity() {
         val retained = (lockScreen.wallpaper.photos + listOfNotNull(lockScreen.depthSubject?.path)).toMutableList()
         store.retainImportedPhotos(retained)
         lifecycleScope.launch {
+            val progress = launch {
+                if (animation != null) {
+                    animation.join()
+                    delay(PROGRESS_DELAY_MS)
+                }
+                applyingSlowly = true
+            }
             try {
                 val result = withContext(NonCancellable) {
                     applyMutex.withLock {
@@ -751,6 +774,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     }
                 }
                 coroutineContext.ensureActive()
+                animation?.join()
                 if (result == GalleryApplier.Result.FAILED) {
                     Toast.makeText(this@LockScreenGalleryActivity, R.string.gallery_apply_failed,
                         Toast.LENGTH_LONG).show()
@@ -774,12 +798,15 @@ class LockScreenGalleryActivity : ComponentActivity() {
                 throw e
             } catch (e: Exception) {
                 Log.e("LockScreenGallery", "Could not save the lock screen", e)
+                animation?.join()
                 Toast.makeText(this@LockScreenGalleryActivity, R.string.gallery_apply_failed,
                     Toast.LENGTH_LONG).show()
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     store.discardImportedPhotos(retained)
                 }
+                progress.cancel()
+                applyingSlowly = false
                 applying = false
                 if (generation == launchRequest.generation) onFinished()
             }
@@ -858,6 +885,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
             "org.lunaris.lockstyles.action.LOCK_SCREEN_CLOCK"
         private const val MAX_SHUFFLE = 30
         private const val LOADING_DELAY_MS = 500L
+        private const val PROGRESS_DELAY_MS = 250L
         private const val FEATURED = 6
         private val applyMutex = Mutex()
     }
