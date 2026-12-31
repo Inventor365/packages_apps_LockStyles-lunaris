@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -118,12 +119,13 @@ internal fun WheelScreen(
     focusId: String?,
     morph: CardMorph,
     onHome: (CardPose?) -> Unit,
-    onApply: (LockScreen) -> Unit,
+    onApply: (LockScreen, Job) -> Unit,
     onCustomise: (LockScreen) -> Unit,
 ) {
     var changes by remember { mutableIntStateOf(0) }
+    val burst = remember { ApplyBurst() }
     DisposableEffect(store) {
-        val listener: () -> Unit = { changes++ }
+        val listener: () -> Unit = { if (!burst.active) changes++ }
         store.addListener(listener)
         onDispose { store.removeListener(listener) }
     }
@@ -187,7 +189,13 @@ internal fun WheelScreen(
         }
     }
 
-    BackHandler(enabled = !collapsed && !morph.active) { scope.launch { animateZoom(0f) } }
+    fun applyWithBurst(lockScreen: LockScreen) {
+        if (!burst.active) latestApply(lockScreen, burst.start(scope) { changes++ })
+    }
+
+    BackHandler(enabled = !collapsed && !morph.active && !burst.active) {
+        scope.launch { animateZoom(0f) }
+    }
 
     LaunchedEffect(version) {
         if (zoom.value > 0f) animateZoom(0f)
@@ -294,6 +302,11 @@ internal fun WheelScreen(
 
         Box(
             Modifier.fillMaxSize().graphicsLayer {
+                val inset = size.width * (CHECK_MARGIN + CHECK_FRACTION / 2f)
+                renderEffect = burst.effect(size.width, size.height,
+                    Offset(size.width - inset, size.height - inset - navigationLift),
+                    size.width * CHECK_FRACTION / 2f, corner)
+            }.graphicsLayer {
                 clip = true
                 alpha = if (morph.active) 0f else reveal.value
                 renderEffect = warp.effect(size.width, size.height, bend, zoom.value)
@@ -331,7 +344,7 @@ internal fun WheelScreen(
                             repeat(2) { withFrameNanos { } }
                             glideTo(page)
                         }
-                        onCheck -> expandThen(page) { itemAt(page)?.let { latestApply(it) } }
+                        onCheck -> expandThen(page) { itemAt(page)?.let(::applyWithBurst) }
                         else -> expandThen(page)
                     }
                 }
@@ -388,6 +401,7 @@ internal fun WheelScreen(
                             indication = null,
                         ) {
                             when {
+                                burst.active -> Unit
                                 !collapsed -> scope.launch { animateZoom(0f) }
                                 !arrived || morph.active -> Unit
                                 page != pager.currentPage -> glideTo(page)
@@ -438,7 +452,7 @@ internal fun WheelScreen(
                                 enabled = arrived && focusedPage,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { expandThen(page) { onApply(lockScreen) } }
+                            ) { expandThen(page) { applyWithBurst(lockScreen) } }
                             .padding(checkMargin)
                             .size(checkSize)
                             .background(Color.White, CircleShape),
@@ -470,6 +484,7 @@ internal fun WheelScreen(
             Modifier
                 .statusBarsPadding()
                 .padding(start = 12.dp, top = 8.dp)
+                .graphicsLayer { alpha = burst.chrome }
                 .size(44.dp)
                 .clip(CircleShape)
                 .drawBehind { drawCircle(WheelButton, alpha = 1f - 0.6f * zoom.value) }
@@ -484,7 +499,7 @@ internal fun WheelScreen(
             Modifier
                 .align(Alignment.BottomStart)
                 .graphicsLayer {
-                    alpha = ((zoom.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                    alpha = ((zoom.value - 0.85f) / 0.15f).coerceIn(0f, 1f) * burst.chrome
                     translationY = -navigationLift
                 }
                 .padding(fullMargin)
